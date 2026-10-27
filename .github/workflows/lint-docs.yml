@@ -380,7 +380,8 @@ jobs:
           "$BASH32_BIN" -c "[[ \${BASH_VERSINFO[0]} -eq 3 && \${BASH_VERSINFO[1]} -eq 2 && \${BASH_VERSINFO[2]} -eq \${AUDIT_BASH_VERSION##*.} ]]"
           bats test/FS-0040/claim-audit-binding.bats \
             test/FS-0040/claim-audit-rename.bats \
-            test/FS-0041/status-vs-delivery.bats
+            test/FS-0041/status-vs-delivery.bats \
+            test/FS-0022/bash32-compat.bats
 
   validation:
     # FS-0039 / issue #132: the hermetic local validation contract is the
