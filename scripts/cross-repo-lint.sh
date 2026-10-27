@@ -7,8 +7,9 @@
 #   2. README index consistency (all doc files referenced)
 #   3. FS/PLAN numbering validity within each repo (no duplicate IDs)
 #   4. Post-boundary cron attribution requires terminal mode=autonomous
-#      (already-landed nonconforming commits are reported as EXEMPT only when
-#      an exact SHA is recorded in the audited repo's exemption ledger)
+#      and emits a digest line summarizing cron-attribution coverage.
+#      Already-landed nonconforming commits are reported as EXEMPT only when
+#      an exact SHA is recorded in the audited repo's exemption ledger.
 #
 # Bash 3.2+ compatible (no associative arrays).
 #
@@ -410,6 +411,7 @@ for REPO in "${REPOS[@]}"; do
   CRON_BAD_COUNT=0
   CRON_GRANDFATHERED_COUNT=0
   CRON_EXEMPT_COUNT=0
+  CRON_AUDITED_COUNT=0
   if [ -z "${AGENT_EMAILS}${CRON_AGENT_EMAILS}" ]; then
     err "$REPO_NAME: AGENT_EMAILS and CRON_AGENT_EMAILS are empty — attribution checks cannot run; set them explicitly, or set CA_SKIP_ATTRIBUTION=1 to skip"
     continue
@@ -431,6 +433,9 @@ for REPO in "${REPOS[@]}"; do
     for _ce in $CRON_AGENT_EMAILS; do
       [ "$AUTHOR_EMAIL" = "$_ce" ] && _is_cron=true && break
     done
+    if $_is_cron; then
+      CRON_AUDITED_COUNT=$((CRON_AUDITED_COUNT + 1))
+    fi
 
     if [ -z "$RAW" ]; then
       # In-scope offenders so far were all reported as "missing". Two distinct
@@ -508,6 +513,11 @@ for REPO in "${REPOS[@]}"; do
     else
       echo "  OK   $REPO_NAME (all $RANGE commits have correct attribution format; $_cron_suffix)"
     fi
+  fi
+  # Issue #187 digest: one line summarizing cron-attribution coverage so the
+  # audit result is not buried in per-commit grandfathered INFO lines.
+  if [ -n "$CRON_AGENT_EMAILS" ]; then
+    echo "  DIGEST $REPO_NAME: cron attribution — $CRON_AUDITED_COUNT audited, $CRON_BAD_COUNT missing mode=autonomous, $CRON_GRANDFATHERED_COUNT grandfathered (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
   fi
 done
 if [ "$TOTAL_BAD" -gt 0 ]; then
