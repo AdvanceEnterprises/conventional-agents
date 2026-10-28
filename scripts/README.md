@@ -588,12 +588,20 @@ repository set:
    Configured cron identities are subject to the boundary-aware ADR-0021 rule:
    after `CRON_ATTRIBUTION_BOUNDARY` their parsed trailer must end in
    `mode=autonomous`; commits at or before the boundary are reported as
-    grandfathered and are not rewritten, and a post-boundary commit that already
-    landed non-conforming is reported as `EXEMPT` only when its exact SHA is
-    recorded in the audited repo's exemption ledger (see **Recorded
-    exemptions**). The check also emits a per-repository digest line summarizing
-    how many cron commits were audited, how many are missing `mode=autonomous`,
-    and how many were grandfathered (issue #187).
+   grandfathered and are not rewritten, and a post-boundary commit that already
+   landed non-conforming is reported as `EXEMPT` only when its exact SHA is
+   recorded in the audited repo's exemption ledger (see **Recorded
+   exemptions**). The check emits a per-repository digest line summarizing
+   how many cron commits were audited, how many are missing `mode=autonomous`,
+   how many have an unreadable committer timestamp, how many were grandfathered,
+   and how many were explicitly exempted (issue #187). The marker outcomes
+   partition the audited set: `audited = missing + unreadable timestamp +
+   grandfathered + exempt + marker-ok`. The missing bucket includes commits
+   with no trailer or one Git's trailer parser cannot reach. The unreadable-
+   timestamp bucket is separate because the boundary could not be evaluated.
+   `marker-ok` means the terminal marker was present, not that the rest of the
+   trailer passed format validation; structural failures remain visible in the
+   per-commit `BAD` lines and aggregate failure count.
 2. **README index consistency** — every governed doc under `docs/decisions/`,
    `docs/specifications/`, and `docs/change-plans/` appears in its
    `README.md` index.
