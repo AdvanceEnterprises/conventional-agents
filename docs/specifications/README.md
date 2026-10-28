@@ -147,6 +147,8 @@ All feature specs must use the template defined in `templates/core/feature-spec.
 | FS-0055 | Re-approval detection and diagnostics for amended PLANs | implemented |
 | FS-0058 | Local governed-ID citation resolution gate | draft |
 
+| FS-0054 | In-cycle re-review trace convention for changed PR heads | draft |
+
 | FS-0041 | Status-vs-delivery consistency audit — detect governed documents that lag shipped implementation | draft |
 | FS-0048 | Governance metadata and version source-of-truth reconciliation | draft |
 | FS-0053 | Portable flow-report read-model and Git-native work-item boundary | draft |
