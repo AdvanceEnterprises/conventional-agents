@@ -83,7 +83,7 @@ All change plans must use the template defined in `templates/core/change-plan.md
 | PLAN-0057 | Migrate, merge, and reconcile the template mesh | ADR-0046 | draft |
 | PLAN-0058 | Implement FS-0051 engine pilot | FS-0051 | draft |
 | PLAN-0059 | Implement FS-0052 Hermes Agent runtime binding | FS-0052 | draft |
-| PLAN-0061 | Implement FS-0057 in-cycle re-review trace convention | FS-0057 | draft |
+| PLAN-0061 | Implement FS-0057 in-cycle re-review trace convention | FS-0057 | approved |
 | PLAN-0062 | Implement FS-0055 re-approval diagnostics for amended PLANs | FS-0055 | implemented |
 | PLAN-0063 | Implement FS-0058 Local governed-ID citation resolution gate | FS-0058 | draft |
 
