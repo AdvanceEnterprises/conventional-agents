@@ -146,3 +146,5 @@ Rows are ordered ascending by numeric ID; gaps from skipped numbers are allowed 
 | FS-0050 | Run-batch tier-integrity check | implemented |
 | FS-0051 | First pilot — an authorized feature draft-spec produces one canonical draft FS PR | draft |
 | FS-0052 | Hermes Agent runtime binding — the second agent-runtime binding under ADR-0039 | draft |
+| FS-0053 | Portable flow-report read-model and Git-native work-item boundary | draft |
+| FS-0054 | Optional consumer conformance doctor — standalone package boundary and clean-adopter checks | draft |
