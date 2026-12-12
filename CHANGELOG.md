@@ -63,13 +63,15 @@ For this project (a documentation/standards kit), semver follows the
   regression-audited consumer-boundary cleanup. These documents remain drafts;
   they authorize no implementation or live ruleset changes.
 
-- **Draft governance package for issue #212 (FS-0048, PLAN-0054).** Specifies a
-  bounded reconciliation of the framework's governance metadata contract: one
-  `updated:` policy for ADRs (template, lifecycle text, freshness coverage, and
-  corpus backfill), `package.json` as the single version authority with
-  validated display markers, and one ADR status vocabulary plus a documented
-  FS/PLAN index-ordering rule. The documents remain drafts; they authorize no
-  template, script, corpus, marker, or index change.
+- **Initial draft governance package for issue #212 (FS-0048, PLAN-0054).**
+  The first documentation revision specified a bounded reconciliation of the
+  framework's governance metadata contract: one `updated:` policy for ADRs
+  (template, lifecycle text, freshness coverage, and corpus backfill),
+  `package.json` as the single version authority with validated display
+  markers, and one ADR status vocabulary plus a documented FS/PLAN
+  index-ordering rule. At that stage the documents were drafts and authorized
+  no template, script, corpus, marker, or index change; the package was later
+  approved in the entry below.
 - **Approved governance package for issue #212 (FS-0048, PLAN-0054).**
   Records the human approval of FS-0048 and PLAN-0054 and the exact
   reserved-path implementation scope: `updated:` on every ADR and in the ADR
