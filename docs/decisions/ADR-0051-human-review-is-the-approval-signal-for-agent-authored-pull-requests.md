@@ -7,7 +7,7 @@ reversible: unknown
 related_specs: []
 superseded_by: null
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-12-15
 ---
 <!--
 PARSING_HINTS:
@@ -29,9 +29,19 @@ This repository is public and has exactly one human participant. That person is 
 sole organisation member, the sole collaborator, the sole entry in `CODEOWNERS`
 (`* @ajoeofalltrades`), and the author of every open pull request.
 
+Those are GitHub account facts, not a reliable actor classification. This
+instance uses one GitHub login for human and agent activity, so
+`pulls/{n}.user.login` alone cannot establish that a PR or review was human-made.
+The classifier below therefore treats GitHub identity, commit author metadata,
+and review evidence as separate fields rather than silently equating the shared
+login with the human.
+
 GitHub does not count self-approval. With `required_approving_review_count: 1` and
 `require_code_owner_reviews: true`, a pull request authored by the only code owner
-can never satisfy its own review requirement. Every merge is therefore a bypass.
+cannot satisfy its own review requirement. In the current single-login instance,
+a human-authored PR therefore needs an explicit platform bypass unless a distinct
+eligible reviewer is available; that platform result is separate from this ADR's
+policy classification.
 
 The record shows this is not theoretical. The two most recent merges carry a review
 record, but the review state is `COMMENTED`, not `APPROVED`:
@@ -95,14 +105,45 @@ It leaves the review requirement exactly as unsatisfiable as it is today.
 
 ### The invariant
 
-**Every pull request whose author identity is not human MUST carry an `APPROVED`
-review from a non-author human at merge time.**
+**At merge time, every pull request classified as agent-authored MUST carry an
+`APPROVED` review from an eligible, non-author human identity on the final PR
+head.** The review must be a live, non-dismissed platform review; an approval on
+an earlier head does not qualify.
 
-A human-authored pull request satisfies this **vacuously**. The author is the human,
-and `ADR-0026`'s recorded act delegates judgment; it does not ask a human to
-countersign their own judgment. That state is *self-approved by definition*, and it
-must not be described as a residual bypass — the phrasing invites someone to close it
-by adding a code owner, which is the move that breaks the asymmetry.
+A PR is **agent-authored** when its platform author is in the configured agent
+set or any commit returned by `GET /repos/{owner}/{repo}/pulls/{n}/commits` has
+an author email in the configured agent set. A mixed or hybrid PR is
+agent-authored if any commit is agent-authored, and stacked PRs are classified
+from every returned commit rather than the head alone. A PR is policy-
+**human-authored** only when its platform author is in the human set and every
+commit is in the human set. Ambiguous or incomplete identity evidence is
+`unknown`, never human-authored.
+
+A human-authored pull request therefore satisfies this **policy predicate**
+without requiring a human review. That is not a claim of GitHub self-approval:
+the platform protection result is reported separately, and a human-authored PR
+still needs the platform's required review or an explicitly recorded platform
+bypass before it can merge.
+
+### Identity classification and the single-login transition
+
+The human and agent sets are versioned detector configuration, reviewed with the
+future detector's FS/PLAN; they are not inferred from the display name, the
+active `gh` credential, or whichever login happens to appear on a PR. The
+configuration contains both GitHub logins and Git author-email sets, rejects
+overlap, and defines the transition date or revision for moving from the current
+shared-login mode to distinct accounts. Missing, overlapping, or stale identity
+configuration produces `unknown` and a human hold.
+
+During the current shared-login period, the GitHub API can expose the same
+`user.login` for a human review and an agent review. Commit authorship can still
+classify the PR, but it cannot prove the actor behind a review. Consequently a
+shared-login `APPROVED` review is never accepted as the human signal by itself;
+the detector reports the review as identity-unverifiable until the repository
+has distinct human and agent GitHub identities or an explicitly governed,
+platform-attested human identity source. The transition does not reinterpret
+historical reviews: records without a provable reviewer identity remain
+`unknown`.
 
 ### `CODEOWNERS` stays human-only
 
@@ -177,12 +218,23 @@ prevent one.
 
 ### Evidence comes from platform-attested records only
 
-- **Agent authorship** — `GET /repos/{owner}/{repo}/pulls/{n}/commits`. The branch's
-  commits retain their original authors and remain queryable after the merge.
-- **The human's review** — `GET /repos/{owner}/{repo}/pulls/{n}/reviews`, requiring
-  state `APPROVED` from an author identity outside the human set.
-- **The human's merge act** — the merged commit's committer, which the platform
-  writes at merge time.
+- **Agent authorship** — `GET /repos/{owner}/{repo}/pulls/{n}/commits` for the
+  complete PR commit list, classified against the configured agent author-email
+  set. The branch's commits retain their original authors and remain queryable
+  after the merge. A PR author login is an input to the classification, not the
+  sole authority during the shared-login transition.
+- **The human's review** — `GET /repos/{owner}/{repo}/pulls/{n}/reviews`,
+  requiring `state=APPROVED`, `user.login` in the configured human GitHub login
+  set, a reviewer distinct from the PR author in multi-login mode, and
+  `commit_id` equal to the final pre-merge PR head. The approval must not be
+  dismissed, and no later push may leave the final head without a qualifying
+  approval. In shared-login mode, the review is identity-unverifiable rather
+  than human evidence.
+- **The human's merge act** — the pull-request record's `merged_by.login` must
+  be in the configured human set and must be bound to `merged_at` and the exact
+  `merge_commit_sha`. The merged commit's committer is corroborating evidence,
+  not a substitute for `merged_by`; rebase, squash, and merge-commit strategies
+  must all resolve through the PR's merge event.
 
 Three consequences follow, and each is a constraint on the implementation:
 
@@ -219,8 +271,11 @@ Three consequences follow, and each is a constraint on the implementation:
 - Until `ADR-0048` conformance lands, the evidence proves credential possession
   rather than human presence. That limitation belongs in the detector's own docs,
   not in a footnote.
-- Human-authored pull requests are self-approved by definition, which will look like
-  an exemption to a reader who has not read this document.
+- A human-authored pull request is policy-exempt from the human-review predicate,
+  but it is not platform-self-approved. The detector must report the policy result
+  and the protection/bypass result separately.
+- Shared-login reviews remain identity-unverifiable; the detector must not turn
+  that ambiguity into a passing human signal.
 
 ### Neutral
 
@@ -229,15 +284,25 @@ Three consequences follow, and each is a constraint on the implementation:
 
 ## Validation
 
-- A merged pull request whose commits are agent-authored and whose review record
-  contains no non-author `APPROVED` review is reported.
-- A merged pull request authored by the human is reported as vacuous satisfaction,
-  not as a finding.
+- A merged pull request is classified as agent-authored when its configured PR
+  author is an agent or any commit returned by the PR commits API is agent-
+  authored; a mixed or stacked PR is not reduced to its head commit.
+- A merged agent-authored pull request whose review record contains no eligible
+  human `APPROVED` review on the final PR head, or whose approval was dismissed
+  or invalidated by a later push, is reported.
+- A qualifying review is accepted only when its `user.login` is in the configured
+  human set and the merge record binds `merged_by`, `merged_at`, and
+  `merge_commit_sha`; the merged commit committer is corroboration only.
+- A merged pull request with only human commits is reported as policy
+  satisfaction, while the GitHub protection result and any bypass are reported
+  separately rather than as self-approval.
+- A shared-login review that cannot be attributed to a distinct human identity is
+  reported as `unknown`/identity-unverifiable, not as a passing human review.
 - A stacked pull request with commits from more than one author is evaluated on
   every commit, not the head.
 - With the human's credential removed from agent environments, an attempted
-  publisher-context merge fails and is visible as an isolation violation rather than
-  a silent retry (`ADR-0048`).
+  publisher-context merge fails and is visible as an isolation violation rather
+  than a silent retry (`ADR-0048`).
 
 ## What this ADR does not decide
 
@@ -248,8 +313,12 @@ Three consequences follow, and each is a constraint on the implementation:
   admin enforcement. Those are configuration, and they are recorded where the
   configuration lives.
 - **The feature specification and plan for the detector.** This ADR fixes the
-  invariant and the evidence sources; the detector's behaviour, failure modes, and
-  tests belong in an `FS` and `PLAN`.
+  invariant and the evidence sources; the detector's behaviour, failure modes,
+  identity-set transition, and tests belong in an `FS` and `PLAN`. Those
+  documents MUST carry acceptance tests for agent-only approvals, final-head
+  binding, dismissed/stale approvals, `merged_by` binding, mixed/stacked PRs,
+  human-only PRs, and shared-login `unknown` results before implementation is
+  approved.
 - **The CI trust boundary** — a worker without credentials can still propose code
   that later executes in a privileged workflow. `ADR-0048` names that as a separate
   boundary and this ADR does not close it.
