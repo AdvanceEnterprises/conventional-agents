@@ -57,23 +57,26 @@ updated: 2026-11-11
 
 ## 2. Scope of Change
 
-**This documentation revision WILL:**
+**Historical initial-publication context:**
 
-* Publish FS-0048 and this plan as draft documents.
-* Add draft rows to the feature-specification and change-plan indexes.
-* Add a CHANGELOG entry that describes the package without claiming any
-  reconciliation is implemented.
+* The first documentation revision published FS-0048 and this plan as draft
+  documents, added draft rows to the feature-specification and change-plan
+  indexes, and added a CHANGELOG entry that described the package without
+  claiming reconciliation was implemented.
+* That initial revision did not edit `templates/core/adr-full-madr.md`,
+  `workflows/document-lifecycle.md`, any ADR, any script, `package.json`,
+  `README.md`, `AGENTS.md`, `INTEGRATION.md`, or any pre-existing index row.
+* The initial revision did not mark the FS or PLAN approved. The approval block
+  above and the `status: approved` front matter describe the later recorded
+  human approval, not the scope of that first publication.
 
-**This documentation revision will NOT:**
+**Current approved-package semantics:**
 
-* Edit `templates/core/adr-full-madr.md`, `workflows/document-lifecycle.md`,
-  any ADR, any script, `package.json`, `README.md`, `AGENTS.md`,
-  `INTEGRATION.md`, or any pre-existing index row.
-* Mark the FS or PLAN approved, or treat this review as recorded approval for
-  the reserved-path implementation.
-
-**The later implementation revision WILL, only after FS-0048 and PLAN-0054 are
-approved and the reserved-path approval is recorded:**
+* The package is now approved by the recorded human act above. The status and
+  readiness sections are authoritative for the current plan; they must not be
+  read as saying that the current tree is still a draft package.
+* The later implementation revision WILL, only after FS-0048 and PLAN-0054 are
+  approved and the reserved-path approval is recorded:**
 
 * Add `updated:` to `templates/core/adr-full-madr.md` and align the lifecycle
   document's wording so the requirement and the scaffold agree.
