@@ -95,8 +95,12 @@ PLAN
   local voiding_sha
   voiding_sha=$(git -C "$repo" log -1 --format='%H' -- docs/change-plans/PLAN-0001-sample.md)
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
+  # Canary: if the gate cannot create its front-matter cache (for example a
+  # caller TMPDIR that does not exist), it exits 1 for an unrelated reason and
+  # rule 6a never runs. Fail with that reason named, not a bare status error.
+  [[ "$output" != *"could not create the front-matter cache"* ]]
   [ "$status" -eq 1 ]
   [[ "$output" == *"$voiding_sha"* ]]
   [[ "$output" == *"re-carrying Approved-By"* ]]
@@ -111,7 +115,7 @@ PLAN
   git -C "$repo" add docs/change-plans/PLAN-0001-sample.md
   git -C "$repo" commit -q -m "Amend and re-approve plan" -m "Approved-By: $APPROVER"
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
   [ "$status" -eq 0 ]
   [[ "$output" != *"was amended after its Approved-By record"* ]]
@@ -132,7 +136,7 @@ PY
   git -C "$repo" add docs/change-plans/PLAN-0001-sample.md
   git -C "$repo" commit -q -m "Expand self-approved plan outside interface"
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
   [ "$status" -eq 1 ]
   # Rule 6 already rejects touches outside the FS boundary; FS-0055 requires
@@ -159,7 +163,7 @@ PY
   local transition_sha
   transition_sha=$(git -C "$repo" log -1 --format='%H' -- docs/change-plans/PLAN-0001-sample.md)
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
   [ "$status" -eq 1 ]
   [[ "$output" == *"Voiding commit: $transition_sha."* ]]
@@ -173,7 +177,7 @@ PY
   git -C "$repo" add docs/change-plans/PLAN-0001-sample.md
   git -C "$repo" commit -q -m "Amend draft plan without approval"
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
   [ "$status" -eq 0 ]
   [[ "$output" != *"was amended after its Approved-By record"* ]]
@@ -198,7 +202,7 @@ PY
   git -C "$repo" add docs/change-plans/PLAN-0001-sample.md docs/change-plans/PLAN-0002-sample.md
   git -C "$repo" commit -q -m "Amend both plans without re-approval"
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
   [ "$status" -eq 1 ]
   local diagnostic_count
@@ -219,7 +223,7 @@ PY
   local voiding_sha
   voiding_sha=$(git -C "$repo" log -1 --format='%H' -- docs/change-plans/PLAN-0001-sample.md)
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
   [ "$status" -eq 1 ]
   [[ "$output" == *"Voiding commit: $voiding_sha."* ]]
@@ -230,7 +234,7 @@ PY
   new_repo "$repo"
   seed_human_approved_plan "$repo"
 
-  run env TMPDIR=/workspace/.tmp CA_TARGET_REPO="$repo" bash "$SCRIPT"
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
 
   [ "$status" -eq 0 ]
   [[ "$output" != *"was amended after its Approved-By record"* ]]
