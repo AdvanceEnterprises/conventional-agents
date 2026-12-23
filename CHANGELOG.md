@@ -13,6 +13,13 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Added
 
+#### FS-0055: Re-approval diagnostics for amended PLANs
+
+- Consumers running `scripts/check-status.sh` now receive a failure when a
+  previously human-approved PLAN is touched again without a matching
+  `Approved-By:` trailer. The diagnostic names the voiding commit and gives
+  both recovery paths; draft plans remain outside the rule-6 status boundary.
+
 #### Public-flip preparation: CODEOWNERS (G9)
 
 - **Adds `CODEOWNERS`** routing every path to the human maintainer. With the
