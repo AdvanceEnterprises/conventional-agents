@@ -1,7 +1,7 @@
 ---
 type: feature-spec
 id: FS-0055
-status: approved
+status: implemented
 title: Re-approval detection and diagnostics for amended PLANs
 owner: Head Architect
 test_required: true
@@ -43,7 +43,7 @@ PARSING_HINTS:
 
 ## Status
 
-- Draft
+- Implemented
 
 ## Summary
 

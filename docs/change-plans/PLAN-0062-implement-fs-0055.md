@@ -3,7 +3,7 @@
 type: change-plan
 role: implementer
 language: bash
-status: approved
+status: implemented
 approved_by: "Joey Clark <administrator@ajoeofalltrades.dev>"
 related_specs:
   - FS-0055
