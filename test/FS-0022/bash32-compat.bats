@@ -9,9 +9,9 @@
 #
 #   1. structural: the known-bad nesting shape must not reappear;
 #   2. executable: `bash -n` must pass, and when a real Bash 3.2 binary is
-#      available (CA_BASH32=/path/to/bash or `bash-3.2` on PATH), parse AND
-#      run with it must succeed too — otherwise the fixture SKIPs loudly
-#      rather than silently pretending coverage.
+#      available (CA_BASH32=/path/to/bash, BASH32_BIN=/path/to/bash, or
+#      `bash-3.2` on PATH), parse AND run with it must succeed too — otherwise
+#      the fixture SKIPs loudly rather than silently pretending coverage.
 
 setup() {
   REPO_ROOT="$(git rev-parse --show-toplevel)"
@@ -36,12 +36,38 @@ setup() {
 }
 
 @test "bash32: check-status.sh parses and runs under a real bash 3.2 when available" {
-  local b32="${CA_BASH32:-}"
+  local b32="" source=""
+  # Track whether the binary came from an explicit input: an explicitly
+  # configured but invalid path is an error (FS-0049), not an absent optional
+  # binary. Only the genuinely-unsupplied case may skip.
+  if [ -n "${CA_BASH32+x}" ]; then
+    b32="$CA_BASH32"
+    source="CA_BASH32"
+  elif [ -n "${BASH32_BIN+x}" ]; then
+    b32="$BASH32_BIN"
+    source="BASH32_BIN"
+  fi
   if [ -z "$b32" ]; then
     b32="$(command -v bash-3.2 || true)"
+    if [ -z "$b32" ]; then
+      skip "no Bash 3.2 binary available (set CA_BASH32 or BASH32_BIN, or install bash-3.2 as an opt-in)"
+    fi
+    source="bash-3.2 on PATH"
   fi
-  if [ -z "$b32" ] || [ ! -x "$b32" ]; then
-    skip "no Bash 3.2 binary available (set CA_BASH32 or install bash-3.2 as an opt-in)"
+
+  if [ ! -x "$b32" ]; then
+    echo "$source is set to '$b32' but that is not an executable file" >&2
+    false
+    return 1
+  fi
+
+  # The fixture certifies Bash 3.2 compatibility, so assert the resolved
+  # binary really is Bash 3.2. Without this, BASH32_BIN=/bin/bash on a host
+  # whose bash is 5.x would report a green "real bash 3.2" test it never ran.
+  if ! "$b32" -c '[[ ${BASH_VERSINFO[0]} -eq 3 && ${BASH_VERSINFO[1]} -eq 2 ]]' >/dev/null 2>&1; then
+    echo "$source resolved to '$b32' ($("$b32" -c 'printf "%s" "${BASH_VERSION:-unknown}"' 2>/dev/null || echo unreadable)) — not a Bash 3.2 binary" >&2
+    false
+    return 1
   fi
 
   run "$b32" -n "$CHECK"
