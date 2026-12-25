@@ -1,9 +1,14 @@
 ---
-title: "arc42 Architecture Documentation"
-system: "conventional-agents"
-version: "1.0.0"
-status: "Draft"
-last_updated: "2026-09-09"
+type: architecture
+id: ARC42
+system: conventional-agents
+scope: system
+stability: evolving
+owner: project maintainers
+related_adrs: []
+tags: [architecture, arc42, governance]
+created: 2026-01-29
+updated: 2026-12-01
 ---
 
 <!-- markdownlint-disable-file MD025 -->
@@ -480,76 +485,10 @@ Minimum bar for each guideline:
 # 9. Architecture Decisions
 
 ADRs live in `docs/decisions/`. The canonical machine-checkable index is
-[`docs/decisions/README.md`](./decisions/README.md) — it is regenerated
-from file front matter and is the source of truth for status, title, and
-ID. The list below is a categorized summary for human readers; if the two
-disagree, the README wins.
-
-## Documentation origins and templates
-
-| ID | Title |
-| --- | --- |
-| ADR-0000 | Use MADR and arc42 template as documentation origins |
-| ADR-0001 | Incorporate cross-tool portable skills as SKILL.md |
-| ADR-0002 | Roles reference skills via convention and skills index |
-| ADR-0008 | Adopt markdownlint for ADR Formatting Consistency |
-| ADR-0009 | Feature Specification Template Selection |
-| ADR-0010 | Use Custom Change Plan Template Instead of Open Source Alternative |
-
-## Integration and consumer surface
-
-| ID | Title |
-| --- | --- |
-| ADR-0004 | AGENTS.md as Canonical Integration Surface |
-| ADR-0005 | Submodule-First Referencing Strategy |
-| ADR-0006 | Role-as-Skill-Card Format |
-| ADR-0007 | Adjacent-to-Spec-Kit Positioning |
-| ADR-0016 | Consumer conventions — local adaptations of the framework |
-| ADR-0017 | Framework vendor directory is internal; consumers must not reference nested submodules |
-| ADR-0024 | Platform-neutral core with shipped bindings |
-| ADR-0028 | Level-triggered reconciliation |
-
-## Roles, sessions, and non-overridable gates
-
-| ID | Title |
-| --- | --- |
-| ADR-0012 | Introduce non-overridable gates ("super-gates") in ROLE_CONTRACT |
-| ADR-0013 | Multi-model session coordination model |
-| ADR-0014 | Background task governance |
-| ADR-0015 | Tool taxonomy and introduction process |
-| ADR-0022 | Autonomous and consensus are meta-modes, not session modes |
-
-## Attribution, identity, and history
-
-| ID | Title |
-| --- | --- |
-| ADR-0011 | Adopt multi-identity GitHub model (human + agent-committer + agent-reviewer) |
-| ADR-0018 | Single-identity workflow with agent co-attribution |
-| ADR-0025 | Merge strategy preserves per-commit attribution |
-| ADR-0029 | Commit-author naming for multi-model agent frameworks |
-| ADR-0030 | Decision records versus current-state documents |
-
-## Work-item layer and autonomous operation
-
-| ID | Title |
-| --- | --- |
-| ADR-0019 | Issue Type immutability and the autonomous gate |
-| ADR-0020 | The `question` label suppresses agent Issue actions |
-| ADR-0021 | Cron actor identity for unattended agents |
-
-## Collaboration modes
-
-| ID | Title |
-| --- | --- |
-| ADR-0023 | Collaboration integrity constraints |
-| ADR-0031 | Structured multi-model collaboration |
-
-## Approval and process gates
-
-| ID | Title |
-| --- | --- |
-| ADR-0026 | Approval is a recorded act |
-| ADR-0027 | PLAN self-approval within declared interfaces |
+[`docs/decisions/README.md`](./decisions/README.md). It is regenerated
+from ADR front matter and is the source of truth for decision IDs, titles,
+and statuses. Use that live index for the current architecture-decision
+inventory; §9 intentionally does not duplicate its rows.
 
 ADR-0003 is the historical decision that the framework *would* mirror
 upstream as a submodule (`vendor/arc42-template/`). `ADR-0017`
