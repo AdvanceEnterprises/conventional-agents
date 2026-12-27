@@ -308,10 +308,16 @@ review satisfiable.
 - **The human's review** — `GET /repos/{owner}/{repo}/pulls/{n}/reviews`,
   requiring `state=APPROVED`, `user.login` in the configured human GitHub login
   set, a reviewer distinct from the PR author in multi-login mode, and
-  `commit_id` equal to the final pre-merge PR head. The approval must not be
-  dismissed, and no later push may leave the final head without a qualifying
-  approval. In shared-login mode, the review is identity-unverifiable rather
-  than human evidence.
+  `commit_id` equal to the final pre-merge PR head. The qualifying approval is
+  the effective review state: the list endpoint returns reviews
+  chronologically, so the qualifying `APPROVED` review must be the latest
+  submitted review on the final head. An approval superseded by a later
+  `CHANGES_REQUESTED` on the same head — or by any other unresolved blocking
+  review from any reviewer — is no longer the effective state and does not
+  qualify. The approval must not be dismissed, and no later push may leave the
+  final head without a qualifying approval; approval is re-established only by
+  a fresh `APPROVED` review submitted on the current head. In shared-login
+  mode, the review is identity-unverifiable rather than human evidence.
 - **The human's merge act** — the pull-request record's `merged_by.login` must
   be in the configured human set and must be bound to `merged_at` and the exact
   `merge_commit_sha`. The merged commit's committer is corroborating evidence,
@@ -387,11 +393,19 @@ Three consequences follow, and each is a constraint on the implementation:
   author is an agent or any commit returned by the PR commits API is agent-
   authored; a mixed or stacked PR is not reduced to its head commit.
 - A merged agent-authored pull request whose review record contains no eligible
-  human `APPROVED` review on the final PR head, or whose approval was dismissed
-  or invalidated by a later push, is reported.
+  human `APPROVED` review on the final PR head, or whose approval was dismissed,
+  invalidated by a later push, or superseded by a later blocking review on the
+  same head, is reported.
 - A qualifying review is accepted only when its `user.login` is in the configured
   human set and the merge record binds `merged_by`, `merged_at`, and
   `merge_commit_sha`; the merged commit committer is corroboration only.
+- Acceptance coverage for the effective review state: a human approves the final
+  head and then submits `CHANGES_REQUESTED` on the same head, and the detector
+  treats the earlier `APPROVED` record as superseded rather than passing; a
+  fresh `APPROVED` review on the current head re-establishes approval.
+- Acceptance coverage for a different reviewer requesting changes: a blocking
+  review submitted by a reviewer other than the approving human also supersedes
+  the earlier approval, and the aggregate verdict does not pass on it.
 - A merged pull request with only human commits is reported as policy
   satisfaction, while the GitHub protection result and any bypass are reported
   separately rather than as self-approval.
