@@ -155,6 +155,22 @@ $(cron_trailer missing)" "old.txt"
   echo "$output" | grep -qE "cron attribution — 1 audited, 0 missing mode=autonomous, 0 unreadable timestamp, 1 grandfathered, 0 exempt \\(boundary: $BOUNDARY\\)"
 }
 
+@test "epoch boundary normalizes to ISO-8601 in the digest suffix" {
+  local repo="$BATS_TEST_TMPDIR/epoch-boundary-normalized"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: autonomous marker
+
+$(cron_trailer autonomous)" "epoch.txt"
+
+  # 1790985600 == 2026-10-03T00:00:00Z expressed in epoch seconds: the
+  # digest must never emit the raw configured epoch (PR #254 round B).
+  run_lint "$repo" 1790985600
+
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF "boundary: 2026-10-03T00:00:00Z"
+  ! echo "$output" | grep -qF "boundary: 1790985600"
+}
+
 @test "interactive agent behavior is unchanged" {
   local repo="$BATS_TEST_TMPDIR/interactive"
   build_repo "$repo"

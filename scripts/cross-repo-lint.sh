@@ -232,6 +232,25 @@ _exemption_index() {
   done
   return 1
 }
+# Canonical display form of the boundary (PR #254 round-B review): the FS-0043
+# digest suffix pins the shape `boundary: <ISO-8601>`, so when an epoch-second
+# value was configured, the emitted output normalizes it back to UTC ISO while
+# the raw configured value remains the comparison input (CRON_BOUNDARY_EPOCH).
+_epoch_to_iso() {
+  local iso=""
+  iso="$(date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
+  if [ -z "$iso" ]; then
+    iso="$(date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
+  fi
+  printf '%s' "$iso"
+}
+CRON_BOUNDARY_DISPLAY="$CRON_ATTRIBUTION_BOUNDARY"
+if printf '%s\n' "$CRON_ATTRIBUTION_BOUNDARY" | grep -qE '^[0-9]+$'; then
+  _iso="$(_epoch_to_iso "$CRON_ATTRIBUTION_BOUNDARY")"
+  if printf '%s\n' "$_iso" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+    CRON_BOUNDARY_DISPLAY="$_iso"
+  fi
+fi
 
 # ── check 1: Agent-Attribution format ───────────────────────────────────────
 echo "─── check 1: Agent-Attribution trailer format (FS-0017) ───"
@@ -498,7 +517,7 @@ for REPO in "${REPOS[@]}"; do
         # carries the marker (issue #254 review).
         CRON_UNREADABLE_COUNT=$((CRON_UNREADABLE_COUNT + 1))
         TOTAL_BAD=$((TOTAL_BAD + 1))
-        echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution timestamp unreadable (empty committer time) — cannot evaluate the boundary (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+        echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution timestamp unreadable (empty committer time) — cannot evaluate the boundary (boundary: $CRON_BOUNDARY_DISPLAY)"
       elif [ "$COMMIT_EPOCH" -gt "$CRON_BOUNDARY_EPOCH" ]; then
         if ! echo "$RAW" | grep -qE ';[[:space:]]*mode=autonomous$'; then
           if _ex_idx="$(_exemption_index "$COMMIT_HASH")"; then
@@ -510,19 +529,19 @@ for REPO in "${REPOS[@]}"; do
           else
             CRON_MISSING_COUNT=$((CRON_MISSING_COUNT + 1))
             TOTAL_BAD=$((TOTAL_BAD + 1))
-            echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+            echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous (boundary: $CRON_BOUNDARY_DISPLAY)"
           fi
         fi
       else
         CRON_GRANDFATHERED_COUNT=$((CRON_GRANDFATHERED_COUNT + 1))
-        echo "  INFO $REPO_NAME <$COMMIT_HASH> cron attribution grandfathered (commit timestamp: $COMMIT_EPOCH; boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+        echo "  INFO $REPO_NAME <$COMMIT_HASH> cron attribution grandfathered (commit timestamp: $COMMIT_EPOCH; boundary: $CRON_BOUNDARY_DISPLAY)"
       fi
     fi
   done < <(git -C "$REPO" log --format="%H %s" "$RANGE" 2>/dev/null)
-  # Derived once from the two failure buckets — never incremented independently
-  # — so `audited = missing + unreadable + grandfathered + ok` is exact.
+  # Derived only from the two failure buckets — exempt, grandfathered, and
+  # marker-ok outcomes do not increment the failing count.
   CRON_BAD_COUNT=$((CRON_MISSING_COUNT + CRON_UNREADABLE_COUNT))
-  _cron_suffix="cron boundary enforced"
+  _cron_suffix="cron boundary enforced (boundary: $CRON_BOUNDARY_DISPLAY)"
   [ -z "$CRON_AGENT_EMAILS" ] && _cron_suffix="cron boundary NOT configured (CRON_AGENT_EMAILS empty)"
   if [ "$BAD_COUNT" -eq 0 ] && [ "$MISSING_COUNT" -eq 0 ] && [ "$MALFORMED_COUNT" -eq 0 ] && [ "$CRON_BAD_COUNT" -eq 0 ]; then
     if [ "$CRON_EXEMPT_COUNT" -gt 0 ]; then
@@ -544,7 +563,7 @@ for REPO in "${REPOS[@]}"; do
   # marker-ok remainder does not imply that the full trailer format passed —
   # structural failures remain visible in the per-commit BAD lines and total.
   if [ -n "$CRON_AGENT_EMAILS" ]; then
-    echo "  DIGEST $REPO_NAME: cron attribution — $CRON_AUDITED_COUNT audited, $CRON_MISSING_COUNT missing mode=autonomous, $CRON_UNREADABLE_COUNT unreadable timestamp, $CRON_GRANDFATHERED_COUNT grandfathered, $CRON_EXEMPT_COUNT exempt (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+    echo "  DIGEST $REPO_NAME: cron attribution — $CRON_AUDITED_COUNT audited, $CRON_MISSING_COUNT missing mode=autonomous, $CRON_UNREADABLE_COUNT unreadable timestamp, $CRON_GRANDFATHERED_COUNT grandfathered, $CRON_EXEMPT_COUNT exempt (boundary: $CRON_BOUNDARY_DISPLAY)"
   fi
 done
 if [ "$TOTAL_BAD" -gt 0 ]; then

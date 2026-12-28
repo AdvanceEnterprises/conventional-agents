@@ -602,7 +602,8 @@ repository set:
    `marker-ok` means the terminal marker was present, not that the rest of the
    trailer passed format validation: a structurally malformed trailer can still
    be reported by its per-commit `BAD` line and the aggregate failure count, and
-   it is counted as missing when its marker check fails. The digest alone is
+   it is counted as missing when its post-boundary marker check fails unless its
+   exact SHA is explicitly exempted. The digest alone is
    therefore not a complete failure count. Consumers should anchor negative
    assertions on the per-commit `BAD`/`INFO` lines rather than bare tokens: the
    digest line embeds the literals `mode=autonomous`, `grandfathered`, and
@@ -650,9 +651,10 @@ to set `CA_REPO_DIRS` or `CA_TARGET_REPO`, never a silent pass.
   Only applies when the ref resolves in the repo being linted.
 - `CRON_ATTRIBUTION_BOUNDARY` — adoption boundary as UTC ISO-8601
   (`YYYY-MM-DDTHH:MM:SSZ`) or epoch seconds. Default
-  `2026-10-03T00:00:00Z`; equality is grandfathered. An invalid value is a
-  hard failure. The digest line prints this boundary as the configured value
-  verbatim (ISO-8601 or epoch seconds), not normalized to either form.
+  `2026-10-03T00:00:00Z`; equality is grandfathered. The digest line prints
+  the boundary in canonical UTC ISO-8601 form — an epoch-second value is
+  normalized back to ISO in the emitted output while the configured raw
+  epoch remains the comparison input. An invalid value is a hard failure.
 - `AGENT_EMAILS` — space-separated actor emails that must carry an
   `Agent-Attribution:` trailer. Empty by default: an instance configures its
   own actor aliases explicitly. An attribution run with both allowlists empty

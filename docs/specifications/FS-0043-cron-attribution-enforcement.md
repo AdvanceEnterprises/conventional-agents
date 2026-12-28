@@ -129,15 +129,15 @@ ends with `mode=autonomous`.
   mode=autonomous, <n> unreadable timestamp, <n> grandfathered, <n> exempt
   (boundary: <ISO-8601>)`. The marker outcomes partition the audited set exactly
   (`audited = missing + unreadable + grandfathered + exempt + marker-ok`):
-  every audited commit that fails the rule lands in a failure bucket rather than
-  in the marker-ok remainder, and a commit whose marker was never evaluated
-  because its committer timestamp is unreadable is reported as `unreadable
-  timestamp`, never as `missing mode=autonomous`. A commit reconciled by the
-  exact-SHA ledger is reported in `exempt`, not `missing`. The line summarizes
-  the cron-attribution marker rule only; structural trailer-format failures
-  remain reported by the per-commit `BAD` lines and the aggregate failure count
-  (SC-6), even if a marker-bearing malformed trailer falls in the marker-ok
-  remainder. The line is suppressed when no cron identity is configured.
+  each audited commit occupies one bucket; a post-boundary commit without the
+  terminal marker lands in `missing` unless the exact-SHA ledger reconciles it
+  to `exempt`, and unreadable timestamps have their own bucket. `marker-ok`
+  means the terminal marker was present, not that the rest of the trailer passed
+  format validation. The line summarizes the cron-attribution marker rule only;
+  structural trailer-format failures remain reported by the per-commit `BAD`
+  lines and the aggregate failure count (SC-6), even if a marker-bearing
+  malformed trailer falls in the marker-ok remainder. The line is suppressed
+  when no cron identity is configured.
 
 ## Edge Cases
 
