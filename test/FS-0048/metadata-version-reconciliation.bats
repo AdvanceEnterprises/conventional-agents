@@ -21,6 +21,9 @@ teardown() {
   if [ -f "${INTEGRATION_BACKUP:-}" ]; then
     cp "$INTEGRATION_BACKUP" "$REPO_ROOT/INTEGRATION.md"
   fi
+  if [ -f "${DECISIONS_README_BACKUP:-}" ]; then
+    cp "$DECISIONS_README_BACKUP" "$REPO_ROOT/docs/decisions/README.md"
+  fi
   find "$REPO_ROOT/docs/decisions" -name '_fs0048_probe.md' -delete 2>/dev/null || true
 }
 
@@ -103,7 +106,32 @@ teardown() {
   run bash "$CHECK_FRESHNESS"
   [ "$status" -eq 1 ]
   echo "$output" | grep -qF "docs/decisions/_fs0048_probe.md"
-  echo "$output" | grep -qF "FS-0027 rule 1"
+  echo "$output" | grep -qF "FS-0048 SC-2"
+}
+
+# --- SC-6 negative path: a swapped index pair is caught by the runtime gate ---
+
+@test "fs0048: a swapped ADR index pair fails check-status (SC-6 negative)" {
+  # FS-0048 SC-6 requires the ordering validation to flag a deliberately
+  # swapped pair. Swap the first two rows of the ADR index table in
+  # docs/decisions/README.md; check-status rule 2a must exit non-zero and name
+  # the ordering violation. Teardown restores the original file.
+  local readme="$REPO_ROOT/docs/decisions/README.md"
+  cp "$readme" "$BATS_TEST_TMPDIR/decisions.readme.orig"
+  DECISIONS_README_BACKUP="$BATS_TEST_TMPDIR/decisions.readme.orig"
+  awk '
+    /^\| ADR-[0-9]+ / {
+      if (swap_state == 0) { first = $0; swap_state = 1; next }
+      if (swap_state == 1) { print $0; print first; swap_state = 2; next }
+    }
+    { print }
+  ' "$readme" > "$BATS_TEST_TMPDIR/decisions.readme.mod"
+  ! cmp -s "$readme" "$BATS_TEST_TMPDIR/decisions.readme.mod"
+  cp "$BATS_TEST_TMPDIR/decisions.readme.mod" "$readme"
+  run bash "$CHECK_STATUS"
+  cp "$DECISIONS_README_BACKUP" "$readme"
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -qF "ascending numeric-ID order"
 }
 
 # --- SC-4 negative path: a disagreeing display marker fails check-status -----

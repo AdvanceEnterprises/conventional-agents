@@ -477,6 +477,14 @@ per `FS-0027`: every governed doc under `workflows/` and `guidelines/**`
 (excluding `**/README.md` index files) must carry an `updated: YYYY-MM-DD`
 front-matter field, and docs whose `updated:` date exceeds the staleness
 threshold are reported as candidates for refresh or `status: stale` marking.
+In self-check mode only (`REPO_ROOT` = the framework's own root), the gate also
+covers `docs/decisions/*.md` per `FS-0048` SC-2; the freshness policy of
+consumer-repository docs is out of scope per `FS-0048`, so a vendored copy never
+scans a host's specification, change-plan, or ADR directories and never
+hard-fails a consumer repository for docs lacking `updated:`. Diagnostics cite
+the rule that governs each directory: `FS-0027` rule 1 for `workflows/` and
+`guidelines/`, `FS-0048` SC-2 for `docs/decisions/`, and no citation for any
+directory without an approved governing rule.
 
 Two rules:
 

@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # check-freshness.sh — workflow/guideline/doc freshness gate for conventional-agents.
 #
-# Rule 1 (hard — exit non-zero): every governed doc under `workflows/`,
-#   `guidelines/`, `docs/specifications/`, `docs/change-plans/`, and
-#   `docs/decisions/` must carry an `updated:` front-matter field. Freshness
+# Rule 1 (hard — exit non-zero): every governed doc under `workflows/`
+#   and `guidelines/` must carry an `updated:` front-matter field. Freshness
 #   cannot be measured on a doc that does not say when it was last touched, and
 #   without the field the maintenance tick's staleness check silently no-ops on
 #   these directories (7/7 workflow docs and 10/10 guideline docs lacked it as of
@@ -15,9 +14,13 @@
 #   flagged than deleted, and failing CI on every old doc would force mass
 #   rewrites of content that may still be accurate.
 #
-# Scope: `workflows/*.md`, `guidelines/**/*.md`, `docs/specifications/*.md`,
-#   `docs/change-plans/*.md`, and `docs/decisions/*.md`, excluding `**/README.md`
-#   index files, which are navigation aids rather than governed docs.
+# Scope: `workflows/*.md` and `guidelines/**/*.md` (FS-0027 rule 1), plus — in
+#   self-check mode only (REPO_ROOT = FRAMEWORK_HOME) — `docs/decisions/*.md`
+#   (FS-0048 SC-2). A vendored copy checks the host's own governed docs; it does
+#   not scan the host's specification/change-plan/ADR directories, so a consumer
+#   repository is never hard-failed for docs lacking `updated:` (FS-0048 keeps
+#   consumer-repository metadata policies out of scope). `**/README.md` index
+#   files are excluded as navigation aids rather than governed docs.
 #
 # Target: the resolved root must be a git work tree (issue #199). A directory
 #   git disclaims is a hard error — the empty-corpus branch would otherwise
@@ -149,29 +152,55 @@ now_epoch() {
   printf '%s\n' "${DOC_FRESHNESS_NOW:-$(date +%s)}"
 }
 
-# Collect governed docs, excluding README index files.
+# Collect governed docs, excluding README index files. FS-0027 rule 1 authorizes
+# `workflows/` and `guidelines/` only; `docs/decisions/` (FS-0048 SC-2) joins the
+# scan in self-check mode only, so a vendored copy invoked against a consumer
+# repository never hard-fails that repository for its own docs lacking
+# `updated:`.
+self_check=0
+governed_dirs="workflows guidelines"
+if [ "$REPO_ROOT" = "$FRAMEWORK_HOME" ]; then
+  self_check=1
+  governed_dirs="workflows guidelines docs/decisions"
+fi
+
 docs=()
 while IFS= read -r f; do
   [[ "$f" == */README.md ]] && continue
   docs+=("$f")
-done < <(find workflows guidelines docs/specifications docs/change-plans docs/decisions -type f -name '*.md' 2>/dev/null | sort)
+done < <(find $governed_dirs -type f -name '*.md' 2>/dev/null | sort)
 
 if [ "${#docs[@]}" -eq 0 ]; then
-  echo "check-freshness: no governed docs found under workflows/, guidelines/, docs/specifications/, docs/change-plans/, or docs/decisions/"
+  echo "check-freshness: no governed docs found under $(printf '%s' "$governed_dirs" | tr ' ' ', ')"
   exit 0
 fi
 
 now="$(now_epoch)"
 
+# Governing-rule citation for a diagnostic line. FS-0027 rule 1 governs
+# `workflows/` and `guidelines/`; FS-0048 SC-2 governs `docs/decisions/`. Other
+# directories scanned here have no approved governing rule, so no citation is
+# emitted — naming a rule that does not cover the directory would misdirect a
+# maintainer. The leading space keeps the diagnostic readable and disappears
+# when there is no rule to cite.
+governing_rule() {
+  case "$1" in
+    docs/decisions/*) printf ' (governing rule: FS-0048 SC-2)' ;;
+    workflows/*|guidelines/*) printf ' (governing rule: FS-0027 rule 1)' ;;
+    *) ;;
+  esac
+}
+
 for f in "${docs[@]}"; do
+  rule="$(governing_rule "$f")"
   updated="$(front_matter_field "$f" "updated")"
   if [ -z "$updated" ]; then
-    fail "$f has no 'updated:' field in front matter — freshness cannot be measured (governing rule: FS-0027 rule 1)"
+    fail "$f has no 'updated:' field in front matter — freshness cannot be measured$rule"
     continue
   fi
   epoch="$(date_epoch "$updated" || true)"
   if [ -z "$epoch" ]; then
-    fail "$f has unparseable 'updated:' date '$updated' (expected YYYY-MM-DD; governing rule: FS-0027 rule 1)"
+    fail "$f has unparseable 'updated:' date '$updated' (expected YYYY-MM-DD)$rule"
     continue
   fi
   age_days=$(( (now - epoch) / 86400 ))
@@ -187,4 +216,8 @@ if [ "$errors" -gt 0 ]; then
   exit 1
 fi
 
-echo "check-freshness: OK — all governed docs under workflows/, guidelines/, docs/specifications/, docs/change-plans/, and docs/decisions/ carry updated:"
+if [ "$self_check" -eq 1 ]; then
+  echo "check-freshness: OK — all governed docs under workflows/, guidelines/, and docs/decisions/ carry updated:"
+else
+  echo "check-freshness: OK — all governed docs under workflows/ and guidelines/ carry updated:"
+fi

@@ -1,7 +1,7 @@
 # Integration Guide
 
 Version: 2.1.0
-Last Updated: 2026-10-27
+Last Updated: 2026-11-11
 
 This document is the canonical source for how conventional-agents integrates with host repositories and resolves conflicts between instruction sources.
 

@@ -255,7 +255,7 @@ If an `approved` spec has not been worked on for an extended period and is no lo
 
 ### Updated dates
 
-When modifying any FS, PLAN, ADR, or runbook, update the `updated:` field in YAML front matter to today's date.
+When modifying any FS, PLAN, or ADR, update the `updated:` field in YAML front matter to today's date.
 
 ### Cross-references
 

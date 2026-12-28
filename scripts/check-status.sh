@@ -466,6 +466,34 @@ check_readme_sync() {
 check_readme_sync "$FS_README"   "$FS_DIR"   "FS"
 check_readme_sync "$PLAN_README" "$PLAN_DIR" "PLAN"
 
+# --- rule 2a: index ordering (FS-0048 SC-6) -----------------------------------
+
+# FS-0048 SC-6 requires a runtime ordering validation: each governed index table
+# must list its rows in ascending numeric-ID order, so a swapped or out-of-order
+# pair is caught rather than silently read past. Leading zeros in the ID (per
+# the FS/PLAN/ADR naming convention) are stripped before the numeric compare;
+# `$((10#...))` also keeps IDs like `0009` from being read as octal.
+
+check_index_order() {
+  local readme="$1" prefix="$2"
+  local last=-1 id
+  while IFS= read -r row; do
+    id="$(echo "$row" | grep -oE "${prefix}-[0-9]+" | head -1)"
+    [ -n "$id" ] || continue
+    id=$((10#${id#"$prefix"-}))
+    if [ "$id" -le "$last" ]; then
+      echo "ERROR: $(basename "$readme") index is not in ascending numeric-ID order: '${prefix}-$id' follows a row with ID number $last (FS-0048 SC-6)."
+      errors=$((errors+1))
+      return
+    fi
+    last="$id"
+  done < <(grep -E "^\\| ${prefix}-[0-9]+" "$readme")
+}
+
+check_index_order "$FS_README"   "FS"
+check_index_order "$PLAN_README" "PLAN"
+check_index_order "$ADR_README"  "ADR"
+
 # --- rule 2b: README index row uniqueness (issue #273) -----------------------
 #
 # Rule 2 reads only the FIRST row per ID and rule 5 checks each row's own
@@ -1326,7 +1354,7 @@ done < <(git -C "$REPO_ROOT" ls-files '*.md')
 # self-check: a consumer repository has its own package.json and its own
 # version story.
 if is_self_check; then
-  pkg_version="$(grep -E '^\s*"version":' "$REPO_ROOT/package.json" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+  pkg_version="$(grep -E '^[[:space:]]*"version":' "$REPO_ROOT/package.json" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
   if [ -z "$pkg_version" ]; then
     echo "ERROR: could not extract version from package.json (FS-0048)."
     errors=$((errors+1))

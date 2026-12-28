@@ -8,7 +8,7 @@ related_specs:
   - FS-0019
   - FS-0021
 superseded_by: null
-updated: 2026-07-28
+updated: 2026-08-01
 ---
 
 # ADR-0023: Collaboration integrity constraints
