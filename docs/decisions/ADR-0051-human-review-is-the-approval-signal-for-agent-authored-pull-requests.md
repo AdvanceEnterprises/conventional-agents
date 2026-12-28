@@ -7,7 +7,7 @@ reversible: unknown
 related_specs: []
 superseded_by: null
 created: 2026-11-12
-updated: 2026-12-15
+updated: 2026-12-28
 ---
 <!--
 PARSING_HINTS:
@@ -36,35 +36,61 @@ The classifier below therefore treats GitHub identity, commit author metadata,
 and review evidence as separate fields rather than silently equating the shared
 login with the human.
 
-GitHub does not count self-approval. With `required_approving_review_count: 1` and
-`require_code_owner_reviews: true`, a pull request authored by the only code owner
-cannot satisfy its own review requirement. In the current single-login instance,
-a human-authored PR therefore needs an explicit platform bypass unless a distinct
-eligible reviewer is available; that platform result is separate from this ADR's
-policy classification.
+GitHub does not count self-approval, and the rule binds both directions on the same
+PR. With `required_approving_review_count: 1` and `require_code_owner_reviews: true`,
+a pull request authored by the only code owner cannot satisfy its own review
+requirement. Under the current single-login instance this lands on the invariant
+itself, not merely on the detector's ability to attribute a review: an agent-authored
+PR is authored by the login the human uses, so the human cannot submit an `APPROVED`
+review on it at all — the platform refuses it for the same reason it refuses
+self-approval. That refusal has been documented here for a single agent account
+below; it treats a login reviewing its own pull request identically whatever kind
+of account holds it. The invariant is therefore **platform-unsatisfiable until a distinct agent
+identity exists**; in shared-login mode the detector reports `unknown` and the gate
+is inert. What the identity transition buys is *availability* of the control, not
+merely verifiability of its evidence. A human-authored PR, separately, still needs an
+explicit platform bypass unless a distinct eligible reviewer is available; that
+platform result is distinct from this ADR's policy classification.
 
-The record shows this is not theoretical. The two most recent merges carry a review
-record, but the review state is `COMMENTED`, not `APPROVED`:
+The record shows this is not theoretical. Sampling pinned merges by pull-request
+number so the sample does not rot with recency, and naming the reviewer of each
+recorded review: the recorded review state is `COMMENTED`, never `APPROVED`, and the
+earliest two record only a bot review — no human review exists at all on them:
 
 ```text
-#252  merged 2026-11-12T00:03:53Z  author=ajoeofalltrades  reviews=1  states=[COMMENTED]
-#256  merged 2026-11-12T00:03:30Z  author=ajoeofalltrades  reviews=1  states=[COMMENTED]
+#252  merged 2026-11-12T00:03:53Z  author=ajoeofalltrades  reviews=1  states=[COMMENTED]  reviewer=copilot-pull-request-reviewer[bot]
+#256  merged 2026-11-12T00:03:30Z  author=ajoeofalltrades  reviews=1  states=[COMMENTED]  reviewer=copilot-pull-request-reviewer[bot]
+#258  merged 2026-12-25T00:36:18Z  author=ajoeofalltrades  reviews=1  states=[COMMENTED]  reviewer=ajoeofalltrades
+#266  merged 2026-12-25T00:36:14Z  author=ajoeofalltrades  reviews=0
 ```
 
 `ADR-0026` already defines what approval *is* — a recorded act, not a conversational
 tone — and it is not in question here. What is missing is which signal carries that
-act for a pull request, and where it is evaluated.
+act for a pull request, and where it is evaluated. One boundary matters for how the
+two relate: a GitHub `APPROVED` review satisfies this ADR's merge predicate only. It
+carries no `Approved-By:` trailer, transitions no document status, and is not
+`ADR-0026` approval of any document in the pull request; a reader must not flip an
+FS or PLAN to approved on the strength of it.
 
-**Adding a second collaborator does not fix this.** The review requirement keys on
-the *pull request author*, and the only code owner *is* that author. A second
-account can submit a review, but it cannot satisfy a code-owner requirement it does
-not own. The requirement stays unsatisfiable upstream however many collaborators
-are added.
+**Adding a second collaborator does not fix this instance's shape — but adding a
+second *human code owner* would, and that is a real option this instance cannot
+exercise (Option E below).** The review requirement keys on the *pull request
+author*, and the only code owner *is* that author. A second account can submit a
+review, but it cannot satisfy a code-owner requirement it does not own. A second
+*human* appended to `CODEOWNERS` is the supported exception: that person owns the
+requirement and can approve the sole human's pull requests, including the
+agent-authored ones. What forecloses it here is a fact, not the mechanism — this
+instance has exactly one human participant, so there is no second human to add. The
+claim is absolute only when scoped to agent collaborators: however many *agent*
+collaborators are added, none can be made a required code owner without becoming
+the agent-approves-agent path this ADR exists to close (Option B).
 
 What changes the outcome is who opens the pull request. If an agent-authored pull
 request is reviewed by the human, the human's review is both non-author and a
 code-owner review — the same repository configuration is unsatisfiable in one shape
-and satisfiable in the other.
+and satisfiable in the other. That satisfiability arrives only once the agent has a
+GitHub identity distinct from the human's; for as long as one login plays both
+parts, the human cannot approve the agent-authored PR at all, and the gate is inert.
 
 ## Decision Drivers
 
@@ -99,6 +125,17 @@ and it is checked against records the platform writes.
 Addresses attribution preservation (`ADR-0025`), not authorship of the pull request.
 It leaves the review requirement exactly as unsatisfiable as it is today.
 
+### Option E — Add a second human code owner
+
+A second human appended to `CODEOWNERS` owns the review requirement and can approve
+the sole human's pull requests, human-authored and agent-authored alike, so
+`require_code_owner_reviews` becomes satisfiable without weakening the gate or
+involving any agent account. This is a supported platform shape, and it is rejected
+here on a factual ground, not a design one: this instance has exactly one human
+participant, so there is no second human available to add. If a second maintainer
+ever joins, Option E becomes the preferred shape, and this ADR's agent-authored
+predicate remains the classification underneath it.
+
 ## Decision Outcome
 
 **Chosen option: Option C.**
@@ -118,6 +155,13 @@ from every returned commit rather than the head alone. A PR is policy-
 **human-authored** only when its platform author is in the human set and every
 commit is in the human set. Ambiguous or incomplete identity evidence is
 `unknown`, never human-authored.
+
+**Precondition stated against the invariant itself:** the invariant above is
+platform-unsatisfiable until a distinct agent GitHub identity exists. In
+shared-login mode the detector reports `unknown` for the review and the gate is
+inert. This is a precondition for the control to exist, recorded here because it
+gates the invariant rather than an implementation detail — its resolution is the
+identity transition below, not ordinary setup work.
 
 A human-authored pull request therefore satisfies this **policy predicate**
 without requiring a human review. That is not a claim of GitHub self-approval:
@@ -141,7 +185,12 @@ classify the PR, but it cannot prove the actor behind a review. Consequently a
 shared-login `APPROVED` review is never accepted as the human signal by itself;
 the detector reports the review as identity-unverifiable until the repository
 has distinct human and agent GitHub identities or an explicitly governed,
-platform-attested human identity source. The transition does not reinterpret
+platform-attested human identity source. The same identity rule applies to the
+merge-act leg, not only to reviews: under a shared login, `merged_by.login` is the
+shared login, which is in the human set by construction, so a merge performed with
+the human's token proves only that whoever held it held the credential — the leg
+that is supposed to attest the human's merge act is identity-unverifiable for the
+same reason, as is the merged commit's committer. The transition does not reinterpret
 historical reviews: records without a provable reviewer identity remain
 `unknown`.
 
@@ -181,7 +230,12 @@ preference.
 ### The agent account authors the pull request
 
 The human reviews and merges; the agent opens. This is the only shape in which the
-requirement is both satisfiable and non-trivial.
+requirement is both satisfiable and non-trivial — and it is satisfiable, not merely
+well-formed, only after the agent's GitHub identity is distinct from the human's.
+Under the current shared login the invariant is platform-unsatisfiable rather than
+merely identity-unverifiable: the platform refuses the human's `APPROVED` review on
+a PR authored by the same login, so the gate is inert and the detector reports
+`unknown` until the transition completes.
 
 Capability separation is a **precondition, not a consequence**, and it is already
 decided: `ADR-0048` requires that a worker hold no usable GitHub write credential
@@ -193,28 +247,56 @@ not who was present, and this ADR's checks inherit that weakness.
 ### The rule lives in the current-state document
 
 `workflows/git-and-gh-conventions.md` states the convention in the present tense.
-Per `ADR-0030`, an ADR that changes a rule updates the current-state document that
-carries it, in the same change. The placement is load-bearing rather than cosmetic:
-`current-state-update` is a required context, so stating the invariant there means
-changing it requires touching that document, which the existing gate already
-enforces.
+Per `ADR-0030` rule 3, quoted exactly — *"Same-change obligation, at acceptance. An
+ADR that changes a rule names the governing current-state document, and that
+document is updated in the same change that accepts the ADR — not in the change
+that proposes it."* — the document update is held with the ADR until acceptance, not
+made in the change that proposes it: a proposed ADR has not changed anything yet,
+and this pull request deliberately does not touch
+`workflows/git-and-gh-conventions.md`. The placement remains load-bearing rather
+than cosmetic: `current-state-update` is a required context, so stating the
+invariant there means changing it requires touching that document, which the
+existing gate already enforces — from the moment of acceptance, not before.
 
-### The mechanism is a post-merge detector, not a merge gate
+### The control is split: pre-merge prevention, post-merge detection
 
-A required status check runs on the pull request head, **before** the merge. At that
-moment there is no `merged_at`, no merge commit, and no review to inspect:
+The invariant has three evidence legs, and the original draft of this ADR wrongly
+concluded from one of them that the whole control must be post-merge. The review
+predicate — a live, non-dismissed `APPROVED` review from an eligible non-author
+human on the final PR head — contains no `merged_at` and no merge commit. Every
+input to it — the PR author, the complete list returned by
+`GET /repos/{owner}/{repo}/pulls/{n}/commits`, the review list with its
+`commit_id` values — exists before the merge. The record bears this out on an open
+pull request:
 
 ```text
-#250 (open): merged=False  merged_at=None  reviews=[]
+#250 (open): merged=False  merged_at=None
 ```
 
-A check of the form "a human `APPROVED` review exists at `merged_at`" therefore
-cannot be a pre-merge required context. It must run post-merge, on `push` to the
-default branch, resolving the just-merged pull request from the trunk tip.
+The review predicate is therefore enforceable pre-merge: a required status check,
+re-run on every `synchronize` event, classifies the pull request and requires a
+qualifying approval on each new PR head. `dismiss_stale_reviews: true` is set in the
+live protection configuration, so a later push invalidates the stale approval and
+the required context must re-pass on the new head — exactly the "no later push
+leaves the final head unapproved" semantics the invariant requires. A required
+context enforces classification plus approval, and therefore *prevents* a bad
+merge; it does not merely record one.
 
-**This is a materially weaker control than the others in this repository, and the
-record should say so:** it detects a bad merge after it has happened. It does not
-prevent one.
+The merge-act leg is the only leg unknowable before the merge: `merged_by` and
+`merge_commit_sha` do not exist until the merge happens. That leg is enforced by a
+post-merge audit running on `push` to the default branch. The audit resolves the
+pull request or pull requests associated with the pushed commits via
+`GET /repos/{owner}/{repo}/commits/{sha}/pulls` rather than from the trunk tip
+alone, processes every commit in the push payload rather than only the tip, and
+treats a push whose commits have no associated pull request — a direct push to the
+default branch — as reported, never skipped.
+
+So the record should say precisely: the review half of this control prevents, the
+merge-act half detects. Before the identity transition lands, the pre-merge half is
+additionally inert on agent-authored pull requests — it can classify the authorship
+but can only report `unknown` for the review, and it must not pass on that — and the
+pre-merge gate only becomes a prevention once a distinct agent identity makes the
+review satisfiable.
 
 ### Evidence comes from platform-attested records only
 
@@ -233,15 +315,27 @@ prevent one.
 - **The human's merge act** — the pull-request record's `merged_by.login` must
   be in the configured human set and must be bound to `merged_at` and the exact
   `merge_commit_sha`. The merged commit's committer is corroborating evidence,
-  not a substitute for `merged_by`; rebase, squash, and merge-commit strategies
-  must all resolve through the PR's merge event.
+  not a substitute for `merged_by`; rebase and squash strategies resolve through
+  the PR's merge event, and the merge-commit strategy is excluded rather than
+  handled because the live protection sets `required_linear_history: true`, so
+  merge commits cannot land on the default branch. In shared-login mode,
+  `merged_by` — like the merged commit's committer — is identity-unverifiable
+  rather than human evidence, by the same rule as reviews.
 
 Three consequences follow, and each is a constraint on the implementation:
 
-1. **Do not compute a git range.** After a rebase merge there is no merge commit to
+1. **The aggregate verdict is three-valued.** For each pull request, the detector
+   reports `pass`, `violation`, or `unknown`. Any `unknown` evidence leg — authorship
+   classification, review attribution, or merge-act attribution — yields `unknown`
+   overall, never `pass`, and the report names the leg that failed. In particular,
+   a review reported `unknown` under a shared login with `merged_by.login` in the
+   human set is still `unknown`: the merge-act value attests credential possession,
+   not the human's act, and it cannot upgrade an unverifiable review leg into a
+   passing human signal.
+2. **Do not compute a git range.** After a rebase merge there is no merge commit to
    anchor a range to, and `merge-base` against present-day trunk gives the wrong
    answer once other pull requests have landed. Read the API's commit list.
-2. **Branch commits and merged commits are different objects.** A rebase merge
+3. **Branch commits and merged commits are different objects.** A rebase merge
    produces a merged commit with the same author but a different committer:
 
    ```text
@@ -251,7 +345,7 @@ Three consequences follow, and each is a constraint on the implementation:
 
    No single object carries both authorship and the human's merge act. The check
    reads both.
-3. **Every commit in the pull request counts, not the head.** Stacked pull requests
+4. **Every commit in the pull request counts, not the head.** Stacked pull requests
    here already carry commits from more than one author; head-only verification
    blesses the tip and ignores the rest.
 
@@ -267,7 +361,11 @@ Three consequences follow, and each is a constraint on the implementation:
 
 ### Negative
 
-- The detector fires after the merge. A bad merge is recorded, not blocked.
+- The merge-act half of the control detects after the merge. A bad `merged_by` /
+  `merge_commit_sha` binding is recorded, not blocked. The review half runs as a
+  required pre-merge context and does prevent, but before the identity transition
+  it can only report `unknown` on agent-authored pull requests, so the total
+  prevention is partial until the distinct agent identity exists.
 - Until `ADR-0048` conformance lands, the evidence proves credential possession
   rather than human presence. That limitation belongs in the detector's own docs,
   not in a footnote.
@@ -279,8 +377,9 @@ Three consequences follow, and each is a constraint on the implementation:
 
 ### Neutral
 
-- The agent account must exist before any of this is meaningful, which is ordinary
-  setup work rather than a design question.
+- The identity-transition date or revision is detector configuration, defined but
+  not fixed by this ADR; the invariant above is binding in form from acceptance,
+  whichever date is chosen.
 
 ## Validation
 
@@ -298,6 +397,10 @@ Three consequences follow, and each is a constraint on the implementation:
   separately rather than as self-approval.
 - A shared-login review that cannot be attributed to a distinct human identity is
   reported as `unknown`/identity-unverifiable, not as a passing human review.
+- A shared-login pull request whose review is `unknown` but whose `merged_by.login`
+  is in the human set is reported `unknown` overall with the review leg named as
+  the failing leg; the human-set `merged_by` attests credential possession, not the
+  human's act, and never upgrades the aggregate to `pass`.
 - A stacked pull request with commits from more than one author is evaluated on
   every commit, not the head.
 - With the human's credential removed from agent environments, an attempted
@@ -322,14 +425,39 @@ Three consequences follow, and each is a constraint on the implementation:
 - **The CI trust boundary** — a worker without credentials can still propose code
   that later executes in a privileged workflow. `ADR-0048` names that as a separate
   boundary and this ADR does not close it.
+- **The collision with `ADR-0041` — named here, resolved by amendment there, and
+  unresolved between the two until one is amended.** `ADR-0041` (proposed) grants
+  agents narrow direct-to-trunk merge authority for reversible maintenance,
+  audited by a maintenance digest instead of a per-PR human merge. This ADR
+  requires a human `merged_by` on every agent-authored pull request, with no
+  exception. As written, accepting `ADR-0041` unchanged would make every sanctioned
+  direct-to-trunk merge a reported violation under this ADR, and accepting this ADR
+  first would make `ADR-0041` unimplementable without amendment. The clause this
+  ADR states is: **the invariant and merge-act predicate bind any direct-to-trunk
+  path for agent-authored pull requests, including a sanctioned `ADR-0041` merge.**
+  Either `ADR-0041` is amended to name this ADR and register its direct-to-trunk
+  merges as declared, *reported* exceptions — the post-merge detector flags them,
+  and the maintenance digest is what distinguishes a sanctioned flag from a real
+  one — or its sanctioned categories are excluded by detector configuration. Which
+  of the two resolutions is taken is not decided here, and neither proposal should
+  reach `accepted` while the interaction is unresolved. Separately, `ADR-0041`'s
+  recorded premise that trunk carries no GitHub branch-protection or
+  required-review ruleset is now stale — the live protection sets twelve required
+  contexts with `required_approving_review_count: 1` and
+  `require_code_owner_reviews: true` — so that premise needs revisiting in
+  `ADR-0041` independently of which resolution is chosen.
 
 ## References
 
 - `ADR-0026` — approval is a recorded act (the definition of approval; unchanged).
-- `ADR-0030` — decision records versus current-state documents (rule placement).
+- `ADR-0030` — decision records versus current-state documents (rule placement,
+  quoted in "The rule lives in the current-state document" above).
 - `ADR-0047` — authorized intent identity and the human grant.
 - `ADR-0048` — worker and publisher credential separation (the capability
   precondition this ADR depends on).
 - `ADR-0025` — merge strategy preserves per-commit attribution.
+- `ADR-0041` — narrow direct-to-trunk merge authority for reversible maintenance
+  (a proposed decision this ADR constrains; the collision is named, not resolved,
+  in "What this ADR does not decide" above).
 - `workflows/git-and-gh-conventions.md` — the current-state document that will carry
   the invariant.
