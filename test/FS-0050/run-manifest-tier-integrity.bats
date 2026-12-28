@@ -358,3 +358,100 @@ EOF
   [ "$status" -eq 1 ]
   echo "$output" | grep -qF "docs/specifications/FS-0001-approved.md"
 }
+
+@test "clean merge carrying an Approved-Artifacts trailer produces no overreach (SC-m3)" {
+  # A clean merge contributes no combined-diff content; branch-side and
+  # trunk-side paths are not re-judged against the batch trailer.
+  local repo="$BATS_TEST_TMPDIR/sc-m3"
+  new_repo "$repo"; seed_docs "$repo"
+  git -C "$repo" checkout -q -b side
+  plain_commit "$repo" "docs/change-plans/PLAN-0002-draft.md"
+  git -C "$repo" checkout -q trunk
+  plain_commit "$repo" "docs/specifications/FS-0002-draft.md"
+  git -C "$repo" merge -q side \
+    -m "merge side" \
+    -m "$(printf 'Approved-Artifacts: FS-0001, ADR-0001\nApproved-By: Approver <approver@example.test>')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "promotion covered by a space-separated batch list passes (SC-a11)" {
+  local repo="$BATS_TEST_TMPDIR/sc-a11"
+  new_repo "$repo"; seed_docs "$repo"
+  set_status "$repo" "docs/specifications/FS-0002-draft.md" approved \
+    "$(printf 'docs: record acceptance of FS-0002\n\nApproved-Artifacts: FS-0002 FS-0001\nApproved-By: Approver <approver@example.test>')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "promotion covered by two Approved-Artifacts trailer lines passes (SC-a12)" {
+  local repo="$BATS_TEST_TMPDIR/sc-a12"
+  new_repo "$repo"; seed_docs "$repo"
+  set_status "$repo" "docs/specifications/FS-0002-draft.md" approved \
+    "$(printf 'docs: record acceptance of FS-0002\n\nApproved-Artifacts: FS-0002\nApproved-Artifacts: FS-0001\nApproved-By: Approver <approver@example.test>')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "promotion covered by a bare-ID filename artifact passes (SC-a13)" {
+  # ADR-0001.md (no slug) is a legal document shape; the ID must resolve.
+  local repo="$BATS_TEST_TMPDIR/sc-a13"
+  new_repo "$repo"; seed_docs "$repo"
+  cat > "$repo/docs/decisions/ADR-0005.md" <<'EOF'
+---
+type: adr
+id: ADR-0005
+status: proposed
+---
+# ADR-0005
+EOF
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "docs: draft ADR-0005"
+  sed "s/^status:.*/status: accepted/" "$repo/docs/decisions/ADR-0005.md" > "$repo/docs/decisions/ADR-0005.md.tmp"
+  mv "$repo/docs/decisions/ADR-0005.md.tmp" "$repo/docs/decisions/ADR-0005.md"
+  git -C "$repo" add "docs/decisions/ADR-0005.md"
+  git -C "$repo" commit -q -m "docs: record acceptance of ADR-0005" \
+    -m "$(printf 'Approved-Artifacts: ADR-0005\nApproved-By: Approver <approver@example.test>')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "an Approved-By naming the commit's own author is reported (SC-a14)" {
+  local repo="$BATS_TEST_TMPDIR/sc-a14"
+  new_repo "$repo"; seed_docs "$repo"
+  # The fixture author identity is "Fixture <fixture@example.test>" — the
+  # commit self-approves (ADR-0026).
+  set_status "$repo" "docs/specifications/FS-0002-draft.md" approved \
+    "$(printf 'docs: record acceptance of FS-0002\n\nApproved-Artifacts: FS-0002\nApproved-By: Fixture <fixture@example.test>')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -qF "names its own author/committer as Approved-By"
+  echo "$output" | grep -qF "fixture@example.test"
+}
+
+@test "shallow history fails closed with rc=2 (SC-f1)" {
+  local repo="$BATS_TEST_TMPDIR/sc-f1"
+  local shallow="$BATS_TEST_TMPDIR/sc-f1-shallow"
+  new_repo "$repo"; seed_docs "$repo"
+  set_status "$repo" "docs/specifications/FS-0002-draft.md" approved
+  git clone -q --depth 1 "file://$repo" "$shallow"
+
+  run env CA_TARGET_REPO="$shallow" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 2 ]
+  echo "$output" | grep -qF "shallow or unavailable"
+}
