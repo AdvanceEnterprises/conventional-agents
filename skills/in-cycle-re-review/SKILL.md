@@ -6,6 +6,18 @@ license: MIT
 
 # In-Cycle Re-Review Skill
 
+## Source Documents
+
+- `docs/specifications/FS-0057-in-cycle-re-review-trace-convention.md` — the
+  governing feature spec (`status: approved`)
+- `docs/change-plans/PLAN-0061-implement-fs-0057-in-cycle-re-review-trace.md` —
+  the delivery plan and its staged follow-up change
+- `guidelines/ROLE_CONTRACT.md` — Role 4: Reviewer (`ROLE_CONTRACT.md:311-348`)
+- `docs/decisions/ADR-0036-attribution-vocabulary-canon-and-history-integrity.md` —
+  the vocabulary that fixes the model token form
+- `test/FS-0057/in-cycle-re-review-trace.bats` — the parser test surface for
+  the published regex
+
 ## When to use
 
 Use this skill when an autonomous or consensus session has performed a new
@@ -15,10 +27,22 @@ the PR without breaking the once-per-PR reviewer dedupe contract.
 
 ## Once-per-head rule
 
-The reviewer contract considers a PR reviewed by model M when M has posted a
-review comment whose header begins with the model's designated review section
-(e.g. `## Kimi K2.7 Code Review`). After that, M must not post another full review
-under the same header for the same PR.
+The once-per-PR reviewer dedupe contract is a reviewer-dispatch rule: it is
+enforced by the dispatch configuration that assigns review rounds, which lives
+outside this repository (dispatcher prompt / automation configuration, not a
+governed document here). The shape the dispatcher applies is:
+
+> A PR counts as reviewed by model M once M has posted a full review whose
+> header begins with M's designated review section (e.g.
+> `## DeepSeek V4.1 Flash Review`). After that, M must not post another full
+> review under the same header for the same PR.
+
+This rule is not yet recorded in-repo: `guidelines/ROLE_CONTRACT.md` Role 4:
+Reviewer (`:311-348`) covers observation-only review duties but not the dedupe
+rule. PLAN-0061's follow-up change adds the reviewer subsection that records
+it; until then, this skill quotes the dispatcher-applied shape above so the
+level-three heading rationale below is traceable to a named source (FS-0057
+makes preserving the "review a given PR exactly once" contract a Goal).
 
 When the PR head changes, M may perform a delta re-review. The result is posted
 as a **trace comment**, not as a new full review. A trace comment uses a
@@ -30,13 +54,20 @@ once by M.
 Post a single PR comment line per model per changed head:
 
 ```text
-### Kimi K2.7 delta re-review on 3f9c1a2b4d5e6f708192a3b4c5d6e7f8091a2b3c round 2: pass - no new findings
+### ollama-cloud/deepseek-v4.1-flash delta re-review on 3f9c1a2b4d5e6f708192a3b4c5d6e7f8091a2b3c round 2: pass - no new findings
 ```
+
+The model slot MUST carry the canonical provider-qualified token from ADR-0036
+— `provider/vendor/model[:variant]`, as in the `model=` field of an
+`Agent-Attribution:` trailer (e.g. `ollama-cloud/deepseek-v4.1-flash`). A bare
+display name (`deepseek-v4.1-flash`) is **not** canonical here: a trace feed
+that accumulates display names would fork the attribution vocabulary away from
+the trailers the canon governs.
 
 The line MUST contain, in this order:
 
-- A level-three heading (`###`) beginning with the model name and the literal
-  words `delta re-review`.
+- A level-three heading (`###`) beginning with the provider-qualified model
+  token and the literal words `delta re-review`.
 - The literal word `on` followed by the full 40-character commit SHA of the head
   that was re-reviewed. Abbreviated SHAs are rejected by the parser.
 - The literal word `round` followed by the decimal round number for this model on
@@ -49,8 +80,22 @@ The line MUST contain, in this order:
 The exact regex used by the tick digest parser is:
 
 ```text
-^### ([^\n]+?) delta re-review on ([0-9a-f]{40}) round ([0-9]+): (pass|warn|fail|skipped)(\s*-\s*(.*))?$
+^### (.+?) delta re-review on ([0-9a-f]{40}) round ([0-9]+): (pass|warn|fail|skipped)( - (.*))?$
 ```
+
+Capture groups, in order: 1 = model, 2 = commit SHA, 3 = round number,
+4 = verdict, 5 = the optional `- rationale` segment, 6 = its text.
+
+The pattern is engine-agnostic on purpose:
+
+- The model field is `(.+?)`, not `[^\n]+?`. POSIX ERE does not interpret `\n`
+  as newline inside a bracket expression: under a byte-oriented engine
+  (`grep -E` with `LC_ALL=C`) the class `[^\n]` is the two literal characters
+  `\` and `n`, so any model name containing the letter `n` fails to match. The
+  same drift applies to `\s`, a GNU extension that BSD `grep -E` reads as a
+  literal `s`. `.+?` avoids bracket expressions entirely.
+- The rationale separator is a literal single space around the ASCII hyphen,
+  written as ` - ` rather than `\s*-\s*` for the same reason.
 
 The separator is ASCII-only on purpose. Under a byte-oriented engine (POSIX
 `grep -E` with `LC_ALL=C`, or any byte-mode parser), U+2014 decodes to three
@@ -62,10 +107,46 @@ byte-mode engine. The four contract fields (model, SHA, round, verdict) are
 unaffected; only the optional rationale is at stake, which is not a reason to
 publish a line that parses differently on different engines.
 
-Capture groups, in order: 1 = model, 2 = commit SHA, 3 = round number,
-4 = verdict, 5 = the optional `- rationale` segment, 6 = its text.
+The parser suite `test/FS-0057/in-cycle-re-review-trace.bats` runs this exact
+pattern through `LC_ALL=C grep -E`, so a regression in either direction (a
+model name with an ASCII letter dropped from the class, or an engine-specific
+escape reintroduced) fails `npm test`.
 
-### Round numbering
+## Runnable examples
+
+Example 1 — the re-review completed but the review packet could not be
+reconstructed, so the round reports `skipped` (note the provider-qualified
+token from a different vendor than the primary example):
+
+```text
+### anthropic/claude-sonnet-5 delta re-review on 9a4f1a2b4d5e6f708192a3b4c5d6e7f8091a2b3c round 3: skipped - review packet unavailable
+```
+
+Example 2 — a dedupe-skip decision (no trace is posted). The model's last
+trace on this PR was round 2 at the current head, so posting would duplicate
+coverage:
+
+```text
+# Last trace for ollama-cloud/deepseek-v4.1-flash on this PR:
+#   "... delta re-review on 3f9c1a2b4d5e6f708192a3b4c5d6e7f8091a2b3c round 2: pass - ok"
+# Current PR head:
+#   3f9c1a2b4d5e6f708192a3b4c5d6e7f8091a2b3c (unchanged)
+# Decision: skip. The head has not changed since the round-2 trace; another
+# trace for the same model + SHA violates the dedupe contract (FS-0057 SC-3).
+```
+
+## Pre-post checklist
+
+Before posting a trace comment, confirm every item:
+
+- [ ] The model slot carries the provider-qualified token (ADR-0036), not a bare display name.
+- [ ] The SHA is the full 40-character hex of the re-reviewed head (`[0-9a-f]{40}`).
+- [ ] The round number follows "Round numbering" below: round 2 for the first trace, incrementing per model per PR.
+- [ ] The separator before the rationale is exactly ` - ` (ASCII hyphen-minus, single ASCII spaces).
+- [ ] The whole trace is one line: `###` at the start of the line, nothing after the rationale.
+- [ ] No existing trace comment on this PR already covers this model + SHA + round; if one does, post nothing.
+
+## Round numbering
 
 The round number is per model and per PR:
 
@@ -87,14 +168,26 @@ The round number is per model and per PR:
 6. If a trace for the same model, the same SHA, and the same round already exists,
    skip posting.
 
+## Common pitfalls
+
+| Pitfall | Consequence |
+| --- | --- |
+| Abbreviated SHA (short hash) | Unparseable; the tick flags the trace as an exception |
+| Missing round number | Unparseable; SC-2 fields cannot be extracted |
+| Em dash (`—`) instead of ASCII hyphen | Unparseable in byte-mode `grep -E`; rationale capture corrupts |
+| Bare display model name (`deepseek-v4.1-flash`) | Parses, but forks the attribution vocabulary from ADR-0036 and the `Agent-Attribution:` trailers |
+| Re-posting a trace for an unchanged head | Breaks the once-per-head dedupe contract (FS-0057 SC-3) |
+| Multi-line trace or heading not at line start | The `###` anchor fails; the line is unparseable |
+| Non-ASCII whitespace before the hyphen | Drifts from the literal ` - ` separator; unparseable under `LC_ALL=C` |
+
 ## Failure modes
 
 - If the review packet cannot be reconstructed, post:
-  `### M delta re-review on <40-character-sha> round <n>: skipped - review packet unavailable`,
-  substituting the full 40-character head SHA and the derived round number. A
-  shortened SHA, a missing round number, or an em dash in place of the ASCII
-  hyphen makes the line unparseable, and an unparseable trace is flagged as an
-  exception by the tick.
+  `### ollama-cloud/deepseek-v4.1-flash delta re-review on <40-character-sha> round <n>: skipped - review packet unavailable`,
+  substituting the provider-qualified model token, the full 40-character head
+  SHA and the derived round number. A shortened SHA, a missing round number, or
+  an em dash in place of the ASCII hyphen makes the line unparseable, and an
+  unparseable trace is flagged as an exception by the tick.
 - If the head changed but the re-review did not complete, do not transition the
   PR to ready; flag it for human decision.
 
@@ -107,10 +200,16 @@ review round.
 
 ## Related conventions
 
-- `guidelines/ROLE_CONTRACT.md` — reviewer role. The in-cycle re-review obligation
-  is declared in FS-0057's `interfaces:` and lands as a new subsection in a
-  follow-up change; at this head the file has no reviewer-role section to cite.
-- `workflows/session-modes.md` § Meta-Modes: Autonomous and Consensus — the
-  trace-posting step lands as a new subsection in the same follow-up change.
-- `FS-0057` — governing feature spec. Both follow-up edits above are blocked
-  until FS-0057 leaves `draft`.
+- `guidelines/ROLE_CONTRACT.md` — Role 4: Reviewer (`ROLE_CONTRACT.md:311-348`,
+  Purpose through Avoid When) is the live reviewer-role section and this skill
+  cites it. What is pending is not the section but the **in-cycle delta-review
+  obligation subsection inside Role 4**, which lands in PLAN-0061's follow-up
+  change together with the dispatch-side dedupe text quoted above.
+- `workflows/session-modes.md` — the trace-posting step lands as a new
+  subsection under autonomous/consensus modes in the same follow-up change.
+- `FS-0057` — governing feature spec, `status: approved` (approval recorded in
+  this PR's change). Both follow-up edits are therefore authorized; they land
+  in PLAN-0061's follow-up change rather than alongside the skill. Re-check
+  this sentence whenever a status transition lands after the skill is drafted.
+- `ADR-0036` — the `model=` vocabulary; binds the provider-qualified token
+  required in the model slot above.
