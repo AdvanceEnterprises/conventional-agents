@@ -530,6 +530,146 @@ Agent-Attribution: actor=hermes-agent; model=deepseek-v4.1-flash; role=implement
   ! echo "$output" | grep -qE "OK[[:space:]]+floor-shallow"
 }
 
+@test "shallow clone with a fetched disconnected floor tag fails closed (PR #255 round B)" {
+  # The round-B critical finding: resolving ATTRIBUTION_MIN_ANCHOR is not proof
+  # the anchored history is locally complete. `git fetch --depth 1 <remote> tag
+  # v2.1.0` plants the floor as a detached shallow boundary while the clone's
+  # own boundary cuts the floor-to-head path; pre-fix, `_floor` was set, the
+  # guard was skipped, and `v2.1.0..origin/trunk` resolved against only the
+  # fetched window — the offender between the floor and the window was never
+  # visited and the run printed OK (reproduced by the reviewer at 3cb177f).
+  local source="$BATS_TEST_TMPDIR/disc-floor-source"
+  local full="$BATS_TEST_TMPDIR/disc-floor-full"
+  local shallow="$BATS_TEST_TMPDIR/disc-floor-shallow"
+  build_scratch_repo "$source"
+  seed_commit "$source"
+  # Two commits below the floor so the depth-2 window boundary sits strictly
+  # between the floor and origin/trunk (the disconnected shape).
+  printf 'pre 1\n' > "$source/pre-1.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: pre-floor 1"
+  printf 'pre 2\n' > "$source/pre-2.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: pre-floor 2"
+  # The floor, planted mid-history.
+  git -C "$source" tag v2.1.0
+  # Offender between the floor and the shallow window: agent-authored, no
+  # trailer.
+  plant_agent_commit "$source" "feat: offender between the floor and the shallow window" "off.txt"
+  printf 'post 1\n' > "$source/post-1.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: post-floor 1"
+  printf 'post 2\n' > "$source/post-2.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: post-floor 2"
+  git -C "$source" update-ref refs/remotes/origin/trunk HEAD
+
+  git clone -q --no-local "$source" "$full"
+  git clone -q --no-local --depth 2 "file://$source" "$shallow"
+  # Plant the floor the way the reproduction did: a detached depth-1 tag fetch
+  # that resolves it locally WITHOUT its history.
+  git -C "$shallow" fetch -q --depth=1 --no-tags "file://$source" \
+    refs/tags/v2.1.0:refs/tags/v2.1.0
+
+  # Reference: the offender is real — the full clone, anchored at the floor,
+  # visits and reports it. Without this the case could pass vacuously.
+  run env -u COMMIT_RANGE CA_TARGET_REPO="$full" bash "$LINT_SCRIPT"
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "missing Agent-Attribution trailer"
+
+  # Preconditions of the fail-open shape: the repo under audit is shallow, the
+  # floor DOES resolve (so the pre-fix guard was skipped), and a shallow
+  # boundary is not provably an ancestor of the floor — the path is cut.
+  [ "$(git -C "$shallow" rev-parse --is-shallow-repository)" = true ]
+  git -C "$shallow" rev-parse --verify --quiet v2.1.0
+  local shallow_file boundary_cut=false b
+  shallow_file="$(git -C "$shallow" rev-parse --path-format=absolute --git-path shallow)"
+  while IFS= read -r b; do
+    [ -z "$b" ] && continue
+    if ! git -C "$shallow" merge-base --is-ancestor "$b" v2.1.0 2>/dev/null; then
+      boundary_cut=true
+      break
+    fi
+  done < "$shallow_file"
+  [ "$boundary_cut" = true ]
+
+  run_lint_with_shallow_state "$shallow" true
+  assert_shallow_probe_targeted "$shallow"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "shallow boundary"
+  echo "$output" | grep -qF "git fetch --unshallow"
+  # The vacuous OK line from the pre-fix fail-open shape must not appear.
+  ! echo "$output" | grep -qE "OK[[:space:]]+disc-floor-shallow"
+}
+
+@test "shallow clone whose boundary is at-or-older than the floor keeps auditing anchored (PR #255 round B)" {
+  # The positive half of the round-B remedy: a shallow boundary proves ancestor
+  # of the floor when it sits at or below it — the complete floor-to-head path
+  # was fetched, and the anchored audit must still proceed. Without this, an
+  # over-broad boundary check (reject any shallow clone with a resolvable
+  # floor) would ship the same suite green while breaking the documented
+  # shallow workflow.
+  local source="$BATS_TEST_TMPDIR/below-floor-source"
+  local shallow="$BATS_TEST_TMPDIR/below-floor-shallow"
+  build_scratch_repo "$source"
+  seed_commit "$source"
+  # Two commits below the floor.
+  printf 'pre 1\n' > "$source/pre-1.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: pre-floor 1"
+  printf 'pre 2\n' > "$source/pre-2.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: pre-floor 2"
+  # The floor: fetched, with the boundary strictly older than it.
+  printf 'floor\n' > "$source/floor.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: floor"
+  git -C "$source" tag v2.1.0
+  # Offender: agent-authored, no trailer, after the floor.
+  plant_agent_commit "$source" "feat: offender after the floor, inside the fetched window" "off.txt"
+  printf 'head filler\n' > "$source/head-filler.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: head filler"
+  git -C "$source" update-ref refs/remotes/origin/trunk HEAD
+
+  # depth 4 fetches head, offender, floor, pre-2 — so the shallow boundary
+  # (pre-2) is an ANCESTOR of the floor and the floor resolves inside the
+  # window with its full path to head.
+  git clone -q --no-local --depth 4 "file://$source" "$shallow"
+
+  [ "$(git -C "$shallow" rev-parse --is-shallow-repository)" = true ]
+  git -C "$shallow" rev-parse --verify --quiet v2.1.0
+  local shallow_file boundary_below=true b
+  shallow_file="$(git -C "$shallow" rev-parse --path-format=absolute --git-path shallow)"
+  while IFS= read -r b; do
+    [ -z "$b" ] && continue
+    if ! git -C "$shallow" merge-base --is-ancestor "$b" v2.1.0 2>/dev/null; then
+      boundary_below=false
+      break
+    fi
+  done < "$shallow_file"
+  [ "$boundary_below" = true ]
+
+  run_lint_with_shallow_state "$shallow" true
+  assert_shallow_probe_targeted "$shallow"
+
+  # The boundary check must NOT fire and the audit still ran.
+  ! echo "$output" | grep -qF "shallow boundary"
+  ! echo "$output" | grep -qF "git fetch --unshallow"
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "missing Agent-Attribution trailer"
+  ! echo "$output" | grep -qE "OK[[:space:]]+below-floor-shallow"
+}
+
 @test "CA_SKIP_ATTRIBUTION=1 still reports SKIP on a shallow clone" {
   # The documented opt-out (scripts/README.md): an unconfigured instance that
   # sets CA_SKIP_ATTRIBUTION=1 gets SKIP, never a failure. The shallow guard is

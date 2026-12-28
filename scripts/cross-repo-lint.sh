@@ -322,20 +322,71 @@ for REPO in "${REPOS[@]}"; do
       continue
     fi
     _anchor="$(git -C "$REPO" describe --first-parent --tags --match 'v*' --abbrev=0 "origin/$DEFAULT_BRANCH" 2>/dev/null || true)"
+    _range_bottom=""
     if [ -n "$_anchor" ] && [ -n "$_floor" ]; then
       if git -C "$REPO" merge-base --is-ancestor "$_anchor" "$_floor"; then
         RANGE="$_anchor..origin/$DEFAULT_BRANCH"
+        _range_bottom="$_anchor"
       else
         RANGE="$_floor..origin/$DEFAULT_BRANCH"
+        _range_bottom="$_floor"
       fi
     elif [ -n "$_anchor" ]; then
       RANGE="$_anchor..origin/$DEFAULT_BRANCH"
+      _range_bottom="$_anchor"
     elif [ -n "$_floor" ]; then
       RANGE="$_floor..origin/$DEFAULT_BRANCH"
+      _range_bottom="$_floor"
     else
       # Reachable only on a non-shallow clone: the shallow case failed closed
       # above, so the ~20 fallback can no longer hide truncated history.
       RANGE="origin/$DEFAULT_BRANCH~20..origin/$DEFAULT_BRANCH"
+    fi
+
+    # PR #255 review round B: resolving the floor is NOT proof the anchored
+    # history is complete. A shallow clone can fetch the floor tag as a
+    # detached boundary commit ('git fetch --depth 1 <remote> tag v2.1.0')
+    # while the clone's own shallow boundary still cuts the floor-to-head
+    # path — RANGE resolves, rev-list walks only the fetched window, and
+    # commits between the boundary and the floor are never visited, so a
+    # missing trailer below the boundary can yield OK (fail-open). Prove the
+    # path instead of trusting the resolved ref: every shallow-boundary
+    # commit must be at-or-below the RANGE bottom, i.e. merge-base must
+    # PROVE it an ancestor (through a cut it can only fail, so an
+    # unprovable boundary fails closed, and a boundary on a disconnected
+    # side branch that is not on the audited path is skipped). Explicit
+    # COMMIT_RANGE is the caller's declaration and is not gated here.
+    if [ "$_is_shallow" = "true" ] && [ -n "$_range_bottom" ]; then
+      _shallow_file="$(git -C "$REPO" rev-parse --path-format=absolute --git-path shallow 2>/dev/null || true)"
+      if [ -z "$_shallow_file" ]; then
+        case "$(git -C "$REPO" rev-parse --git-dir 2>/dev/null || true)" in
+          /*) _shallow_file="$(git -C "$REPO" rev-parse --git-dir)/shallow" ;;
+          *) _shallow_file="$REPO/$(git -C "$REPO" rev-parse --git-dir)/shallow" ;;
+        esac
+      fi
+      if [ ! -f "$_shallow_file" ]; then
+        err "$REPO_NAME: repository is shallow but the shallow-boundary file cannot be read — the completeness of the floor-to-head path cannot be proven. Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+        continue
+      fi
+      _boundary_path_cut=""
+      while IFS= read -r _boundary; do
+        [ -z "$_boundary" ] && continue
+        # On the audited path = reachable from origin/<default branch> yet not
+        # PROVABLY an ancestor of the range bottom. merge-base cannot walk
+        # through a shallow cut, so an unprovable boundary (cut ancestry, e.g.
+        # a disconnected floor fetch whose window boundary sits above it)
+        # fails closed; a boundary below the floor — at or older than it —
+        # proves ancestor and lets the anchored audit proceed.
+        if git -C "$REPO" merge-base --is-ancestor "$_boundary" "origin/$DEFAULT_BRANCH" >/dev/null 2>&1 &&
+           ! git -C "$REPO" merge-base --is-ancestor "$_boundary" "$_range_bottom" >/dev/null 2>&1; then
+          _boundary_path_cut="$_boundary"
+          break
+        fi
+      done < "$_shallow_file"
+      if [ -n "$_boundary_path_cut" ]; then
+        err "$REPO_NAME: shallow boundary <$_boundary_path_cut> lies between the anchored range bottom ($_range_bottom) and origin/$DEFAULT_BRANCH — commits between the boundary and the floor were never fetched, so the anchored audit would silently skip them (PR #255 review round B). Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+        continue
+      fi
     fi
   fi
 
