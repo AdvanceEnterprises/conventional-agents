@@ -78,13 +78,10 @@ All change plans must use the template defined in `templates/core/change-plan.md
 | PLAN-0051 | Implement FS-0045 Accepted-ADR authority check | FS-0045 | draft |
 | PLAN-0052 | Implement FS-0046 Trunk governance enforcement | FS-0046 | draft |
 | PLAN-0053 | Implement FS-0047 Exported consumer-boundary audit | FS-0047 | implemented |
+| PLAN-0054 | Implement FS-0048 Governance metadata and version reconciliation | FS-0048 | draft |
 | PLAN-0055 | Implement FS-0049 Bash 3.2 status-check compatibility | FS-0049 | approved |
 | PLAN-0056 | Implement FS-0050 run-batch tier-integrity check | FS-0050 | implemented |
 | PLAN-0057 | Migrate, merge, and reconcile the template mesh | ADR-0046 | draft |
 | PLAN-0058 | Implement FS-0051 engine pilot | FS-0051 | draft |
 | PLAN-0059 | Implement FS-0052 Hermes Agent runtime binding | FS-0052 | draft |
 | PLAN-0062 | Implement FS-0055 re-approval diagnostics for amended PLANs | FS-0055 | implemented |
-
-| PLAN-0046 | Implement FS-0040 Governed-ID claim audit | FS-0040 | draft |
-| PLAN-0047 | Implement FS-0041 Status-vs-delivery consistency audit | FS-0041 | draft |
-| PLAN-0054 | Implement FS-0048 Governance metadata and version reconciliation | FS-0048 | draft |
