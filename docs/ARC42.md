@@ -5,7 +5,7 @@ system: conventional-agents
 scope: system
 stability: evolving
 owner: project maintainers
-related_adrs: []
+related_adrs: [ADR-0003, ADR-0017, ADR-0024]
 tags: [architecture, arc42, governance]
 created: 2026-01-29
 updated: 2026-12-01
@@ -14,8 +14,7 @@ updated: 2026-12-01
 <!-- markdownlint-disable-file MD025 -->
 <!--
   MD025 (single-h1) is exempted for this file, and this file only. arc42 is
-  structured as one H1 per numbered architecture section (§1–§12), and the
-  front matter `title:` is itself a top-level-heading candidate, so MD025
+  structured as one H1 per numbered architecture section (§1–§12), so MD025
   cannot be satisfied without destroying the arc42 section structure.
   This is a rule-scoped exemption, not a file-scoped one: every other
   markdownlint rule still applies to this document.
@@ -484,11 +483,11 @@ Minimum bar for each guideline:
 
 # 9. Architecture Decisions
 
-ADRs live in `docs/decisions/`. The canonical machine-checkable index is
-[`docs/decisions/README.md`](./decisions/README.md). It is regenerated
-from ADR front matter and is the source of truth for decision IDs, titles,
-and statuses. Use that live index for the current architecture-decision
-inventory; §9 intentionally does not duplicate its rows.
+ADRs live in `docs/decisions/`. [`docs/decisions/README.md`](./decisions/README.md)
+is a hand-maintained index checked against ADR front matter by `check:status`
+rule 3: the ADR file is authoritative, and a mismatch between the index and a
+file's front matter fails the gate. Use that index for the current
+architecture-decision inventory; §9 intentionally does not duplicate its rows.
 
 ADR-0003 is the historical decision that the framework *would* mirror
 upstream as a submodule (`vendor/arc42-template/`). `ADR-0017`
