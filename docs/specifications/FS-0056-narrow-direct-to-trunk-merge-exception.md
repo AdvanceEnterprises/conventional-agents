@@ -21,8 +21,11 @@ related_adrs:
   - ADR-0012
   - ADR-0015
   - ADR-0018
+  - ADR-0025
   - ADR-0026
+  - ADR-0027
   - ADR-0029
+  - ADR-0032
   - ADR-0041
   - ADR-0047
   - ADR-0049
@@ -30,6 +33,7 @@ supersedes: []
 requires:
   - ADR-0041
   - FS-0022
+  - FS-0024
 tags:
   - governance
   - ci
@@ -58,8 +62,9 @@ PARSING_HINTS:
 ## Summary
 
 Implement the mechanical controls that let agents merge narrow, reversible
-maintenance changes directly to trunk under the exception ratified by
-`ADR-0041`. The implementation has two parts: an `eligibility-gate` script that
+maintenance changes directly to trunk under the exception proposed in
+`ADR-0041` (contingent on that ADR's acceptance — see §Rollout / Migration).
+The implementation has two parts: an `eligibility-gate` script that
 reports whether a PR's full diff lies inside one of the Phase 1 eligible
 categories defined in §Eligible Category Matching (Phase 1); and an audit digest
 that records every direct merge so a human can review the batch.
@@ -81,7 +86,7 @@ ruleset, outside this script (see §Approval Semantics).
 - Granting agents general merge authority.
 - Removing the human promotion/audit act.
 - Batching PRs through a staging branch.
-- Expanding eligible categories beyond what `ADR-0041` ratifies.
+- Expanding eligible categories beyond what `ADR-0041` proposes.
 
 ## Users / Stakeholders
 
@@ -112,14 +117,20 @@ ruleset, outside this script (see §Approval Semantics).
   - `test/FS-0056/eligibility-gate.bats` and
     `test/FS-0056/direct-merge-digest.bats` — bats coverage for the Success
     Criteria cases.
-  - Digest output format: JSON Lines, one object per merged PR, with fields
-    `sweep_id`, `generated_at`, `repo`, `pr`, `commit_range`, `touched_paths`,
-    `category_matched`, `work_item`, `issue_type`, `actor`, `model`,
-    `session`, `checks`, `rollback_ref`.
-  - Digest storage: a GitHub Actions artifact named
-    `direct-merge-digest-<run_id>` with 90-day retention, and the same JSONL
-    echoed into the maintenance sweep's tracking-issue comment for human
-    review. The digest is **not** committed to the repository: a populated
+  - Digest output format: JSON Lines, one object per merged PR, written to
+    stdout, with fields `sweep_id`, `generated_at`, `repo`, `pr`,
+    `commit_range`, `touched_paths`, `category_matched`, `actor`, `model`,
+    `session`, `rollback_ref`. The script reads git and the merged commits'
+    trailers only, so it cannot supply `work_item`, `issue_type`, or `checks`;
+    capturing those fields is a named follow-up (below), not part of this
+    plan's implementation.
+  - Digest delivery: the script prints the JSONL entries and the per-category
+    count to the caller. Persisting the digest — a GitHub Actions artifact
+    named `direct-merge-digest-<run_id>` with 90-day retention, and the same
+    JSONL echoed into the maintenance sweep's tracking-issue comment for human
+    review — is a named follow-up requiring a workflow change beyond this
+    plan's scope; this plan does not build it. Either way the digest is
+    **not** committed to the repository: a populated
     digest is instance data, and `ADR-0032` forbids instance data inside this
     template repository (`FS-0024` non-goals).
 
@@ -136,7 +147,7 @@ running against a host repository may override the table from that host's own
 | Category id | Path pattern | Additional condition |
 | --- | --- | --- |
 | `cat2-skills` | `skills/**` | None. The skill must not be CI-enforced, which the reserved-path rule enforces structurally: any `package.json` or `.github/workflows/**` in the same diff fails the gate. |
-| `cat-readme-index` | `docs/specifications/README.md`, `docs/change-plans/README.md`, `docs/decisions/README.md` | Every added or removed line must be a markdown table row (`^\| ... \|$`), and every added row's id/status cells must equal the corresponding document's front matter. Any other changed line in these files fails the gate. |
+| `cat-readme-index` | `docs/specifications/README.md`, `docs/change-plans/README.md`, `docs/decisions/README.md` | Every added line must be a markdown table row (`^\| ... \|$`), and every added row must equal — id, title, and status cells, exactly — the row generated from the corresponding document's front matter. Removed rows and title-cell edits fail the gate. Any other changed line, or any removed line, in these files fails the gate. |
 
 Rules that apply to every category:
 
@@ -168,8 +179,9 @@ Rules that apply to every category:
   path, it MUST follow the corroboration rule `scripts/check-status.sh`
   already implements for PLAN approval: the `Approved-By:` email must match a
   named human, differ from the commit's own author, and cover an unchanged
-  `touches:` set (`ADR-0026`; `scripts/check-status.sh:866-891`). No such check
-  is part of this spec's gate.
+  `touches:` set (`ADR-0026`; `scripts/check-status.sh:866-903`: the
+  email/author match rule block at `:866-892` and the unchanged-`touches:`
+  comparison at `:894-903`). No such check is part of this spec's gate.
 
 ## Success Criteria
 
@@ -233,9 +245,12 @@ Rules that apply to every category:
 
 - Add `scripts/eligibility-gate.sh`, `scripts/direct-merge-digest.sh`, their
   bats files, and the `scripts/README.md` entries first.
-- Add the required check to the trunk ruleset in a separate, human-reviewed PR
-  because it touches `.github/workflows/` and the ruleset itself; that PR also
-  carries the human-review requirement of `ADR-0041` Required Control 3.
+- Configure trunk protection in a separate, human-reviewed change — the
+  required `eligibility-gate` status check, the human-review requirement of
+  `ADR-0041` Required Control 3, and the Issue Type `feature` exclusion are
+  server-side branch-protection/ruleset configuration, not workflow files. This
+  plan adds the `lint-docs.yml` `eligibility-gate` job itself (§Interfaces);
+  the separate change only points trunk protection at the check it reports.
 - Begin the pilot only after `ADR-0041` is accepted and the ruleset change is
   live.
 
@@ -286,8 +301,7 @@ path is:
 
 ## Security / Privacy
 
-- Data handled: PR diffs, check results, attribution trailers. All already in
-  the repository.
+- Data handled: PR diffs, attribution trailers. All already in the repository.
 - Threats considered: an agent could try to widen eligibility by editing the gate
   script. Mitigation: `scripts/` is in `ADR-0027`'s reserved set, so any change
   to the gate requires human approval.

@@ -147,7 +147,11 @@ Describe concrete steps without code.
      condition for `cat-readme-index`.
    * Check the `ADR-0027` reserved set (`scripts/`, `.github/workflows/`,
      `package.json`, `docs/decisions/`, `guidelines/ROLE_CONTRACT.md`) and fail
-     closed on any match.
+     closed on any match — except `docs/decisions/README.md`, which the
+     `cat-readme-index` category admits when its row predicate passes
+     (FS-0056 §Eligible Category Matching governs: the reserved-path rule
+     blocks `docs/decisions/` *content* changes, while the FS's second
+     category explicitly admits its index-row sync).
    * Apply the halt variable: exit 1 with `halted by operator: <id>` when
      `ELIGIBILITY_GATE_HALT` names `all` or the matched category.
    * Exit 0 printing `eligible` and the category id, or 1 naming the first
@@ -163,6 +167,19 @@ Describe concrete steps without code.
 3. Add the gate as an `eligibility-gate` job in
    `.github/workflows/lint-docs.yml`, passing `ELIGIBILITY_GATE_HALT` from the
    repository Actions variable into the script's environment.
+   * Configure the job's checkout with `fetch-depth: 0` (the depth this
+     workflow's other base-diffing jobs use — see the `lint-docs` diff steps) or
+     add an explicit `git fetch origin "${{ github.base_ref }}"` step, so
+     `origin/${GITHUB_BASE_REF:-trunk}` resolves; the default depth-1 checkout
+     does not create `origin/trunk`, and the gate must not fail closed on every
+     PR for want of a base ref.
+   * On `push` events `GITHUB_BASE_REF` is empty and the fallback `trunk` is
+     not a valid ref in this checkout: the job must set the diff base to
+     `${{ github.event.pull_request.base.ref }}` for `pull_request` events and
+     to the push's own before-sha (or the default branch from
+     `github.event.repository.default_branch`) for `push` events, exporting it
+     as `GITHUB_BASE_REF` before running the gate — so the fallback never
+     silently resolves to a nonexistent ref.
 4. Add the `eligibility-gate` and `digest:direct-merges` npm script entries.
 5. Add the `scripts/README.md` Category 1 entries for both scripts, each naming
    the responsible role: Role 0 (Head Architect) owns the gate's coverage and
@@ -202,8 +219,11 @@ Describe concrete steps without code.
   `scripts/` is reserved, so changes require human approval.
 * Risk: an agent writes an `Approved-By:` trailer to claim human approval.
   Mitigation: the gate ignores trailers; the ruleset requires a human review.
-* Risk: a gate run in a clone without the base ref fetched. Mitigation: fail
-  closed with an explicit diagnostic instead of diffing against a guessed base.
+* Risk: a gate run in a clone without the base ref fetched. Mitigation: the
+  `eligibility-gate` job checks out with `fetch-depth: 0` (or explicitly
+  fetches the base ref, per §5 step 3) and pushes set `GITHUB_BASE_REF`
+  explicitly; the gate still fails closed with an explicit diagnostic instead
+  of diffing against a guessed base.
 * Edge case: a PR whose diff mixes an eligible category with an ineligible path
   fails closed, even when most of the diff is eligible — the human-approval
   branch of `ADR-0041` is then the only route.
