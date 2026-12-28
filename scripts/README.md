@@ -597,11 +597,16 @@ repository set:
    and how many were explicitly exempted (issue #187). The marker outcomes
    partition the audited set: `audited = missing + unreadable timestamp +
    grandfathered + exempt + marker-ok`. The missing bucket includes commits
-   with no trailer or one Git's trailer parser cannot reach. The unreadable-
+   with no trailer or one Git's trailer parser cannot reach; the unreadable-
    timestamp bucket is separate because the boundary could not be evaluated.
    `marker-ok` means the terminal marker was present, not that the rest of the
-   trailer passed format validation; structural failures remain visible in the
-   per-commit `BAD` lines and aggregate failure count.
+   trailer passed format validation: a structurally malformed trailer can still
+   be reported by its per-commit `BAD` line and the aggregate failure count, and
+   it is counted as missing when its marker check fails. The digest alone is
+   therefore not a complete failure count. Consumers should anchor negative
+   assertions on the per-commit `BAD`/`INFO` lines rather than bare tokens: the
+   digest line embeds the literals `mode=autonomous`, `grandfathered`, and
+   `unreadable timestamp`.
 2. **README index consistency** — every governed doc under `docs/decisions/`,
    `docs/specifications/`, and `docs/change-plans/` appears in its
    `README.md` index.
@@ -646,7 +651,8 @@ to set `CA_REPO_DIRS` or `CA_TARGET_REPO`, never a silent pass.
 - `CRON_ATTRIBUTION_BOUNDARY` — adoption boundary as UTC ISO-8601
   (`YYYY-MM-DDTHH:MM:SSZ`) or epoch seconds. Default
   `2026-10-03T00:00:00Z`; equality is grandfathered. An invalid value is a
-  hard failure.
+  hard failure. The digest line prints this boundary as the configured value
+  verbatim (ISO-8601 or epoch seconds), not normalized to either form.
 - `AGENT_EMAILS` — space-separated actor emails that must carry an
   `Agent-Attribution:` trailer. Empty by default: an instance configures its
   own actor aliases explicitly. An attribution run with both allowlists empty
