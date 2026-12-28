@@ -749,8 +749,9 @@ tokens and checks each against the local registries. Self-citations are
 allowed. Forward references or preserved historical citations may be exempted
 with `--exempt ID[,ID]` or `CA_CITATION_EXEMPT`; both accept a comma- or
 space-separated list, and a token that is not a governed ID exits `2` with a
-diagnostic. Other markdown — including the legacy, non-governed `docs/ARC42.md`
-— is not scanned.
+diagnostic. Other markdown — including the legacy, hand-curated `docs/ARC42.md`,
+which is internal governance but carries no `id:` front matter and is not a
+registry entry — is not scanned.
 **Posture.** Detection, not prevention: exit 1 with a list of unresolved
 `file: token` pairs; exit 2 for invalid input or a missing repository; exit
 0 when every citation resolves. Not wired as a required CI gate by default —

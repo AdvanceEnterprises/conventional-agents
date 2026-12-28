@@ -161,8 +161,17 @@ register_ids() {
     if [ -z "$id" ]; then
       id="$(basename "$file" | sed -nE 's/^([A-Z]+-[0-9][0-9][0-9][0-9])(-[^/]*)?\.md$/\1/p')"
     fi
-    [ -n "$id" ] && printf '%s\n' "$id"
+    if [ -n "$id" ]; then
+      printf '%s\n' "$id"
+    fi
   done
+  # Explicit success status. The loop's status is the last command it ran, so an
+  # id-less file (an index README, a template, a renamed doc) would otherwise
+  # leave this function returning 1. Under `set -euo pipefail` that kills the
+  # `{ … } | sort -u` pipeline in the caller before the scan runs: exit 1 with
+  # zero output, which reads as "unresolved citations found" when nothing was
+  # scanned at all. Skipping an id-less file is normal, not a failure.
+  return 0
 }
 
 REGISTRY_FILE="$(mktemp)"
@@ -179,12 +188,16 @@ if [ ! -s "$REGISTRY_FILE" ]; then
   exit 2
 fi
 
-# Scan the governed corpus for citations: every markdown file at the top level
-# of the three registry directories (FS/PLAN/ADR documents plus their index
-# READMEs) and docs/operations/ARC42.md when present. Nothing else is scanned —
-# the legacy hand-curated docs/ARC42.md carries no `id:` front matter and is not
-# governed, and markdown elsewhere in the tree is out of scope for this gate.
-# Point CA_TARGET_REPO at another repository to check that one instead.
+# Scan the governed registry corpus for citations: every markdown file at the top
+# level of the three registry directories (FS/PLAN/ADR documents plus their index
+# READMEs) and docs/operations/ARC42.md when present — that is the set of
+# documents the registries above resolve against. Markdown elsewhere in the tree
+# (guidelines/, runbooks/, CHANGELOG.md) is out of scope. The legacy hand-curated
+# docs/ARC42.md is framework internal governance per AGENTS.md — not
+# "ungoverned" — but it predates the registry model: its front matter carries no
+# `id:` and it is not a registry entry, so it sits outside the corpus this gate
+# scans. Widening the scope is a spec change (FS-0058 Edge Cases), not a comment
+# change. Point CA_TARGET_REPO at another repository to check that one instead.
 status=0
 UNRESOLVED_FILE="$(mktemp)"
 trap 'rm -f "$REGISTRY_FILE" "$UNRESOLVED_FILE"' EXIT
@@ -239,8 +252,8 @@ for target in "${SCAN_TARGETS[@]}"; do
   done < <(find "$target" -maxdepth 1 -type f -name '*.md' | sort)
 done
 
-# Also include docs/operations/ARC42.md if it exists — it is governed and
-# cross-references decisions and specs.
+# Also include docs/operations/ARC42.md if it exists — it is the registry-shaped
+# architecture document (`id: ARC42`) and cross-references decisions and specs.
 if [ -f "docs/operations/ARC42.md" ]; then
   SCAN_FILES+=("docs/operations/ARC42.md")
 fi

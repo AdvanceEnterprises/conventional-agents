@@ -20,7 +20,7 @@ supersedes: []
 requires: []
 tags: [governance-gate, citations, id-registry, offline, detection]
 created: 2026-10-27
-updated: 2026-10-29
+updated: 2026-12-28
 ---
 
 <!--
@@ -140,10 +140,14 @@ specified by FS-0040 and implemented in
   an empty registry in a repository that should have one is an error.
 - Exemptions from the command line and environment combine.
 - The scan must include directory READMEs under the three registry directories
-  and `docs/operations/ARC42.md` if present.
-- The scan covers nothing else: the legacy, hand-curated `docs/ARC42.md` carries
-  no `id:` front matter and is not governed, and markdown outside the three
-  registry directories is out of scope.
+  and `docs/operations/ARC42.md` if present — the registry-shaped architecture
+  document, which carries `id: ARC42` front matter.
+- The scan covers nothing else: it is bounded to the registry corpus the gate
+  resolves against, so markdown outside the three registry directories is out
+  of scope. The legacy, hand-curated `docs/ARC42.md` is framework internal
+  governance (`AGENTS.md`) but predates the registry model — its front matter
+  carries no `id:` and it is not a registry entry — so the gate does not scan
+  it. Widening the scope is a spec change, not an implementation detail.
 - Exemption tokens are validated, not filtered: a token outside the three
   governed namespaces is a usage error (`2`), never a silently dropped entry.
 

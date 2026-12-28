@@ -22,7 +22,7 @@ touches:
   - docs/change-plans/README.md
   - CHANGELOG.md
 created: 2026-10-27
-updated: 2026-10-29
+updated: 2026-12-28
 
 ---
 
@@ -68,7 +68,9 @@ under-declared plan fails later and louder.
   ADR-0015 reserves that class for scripts wired into CI — and explicitly
   distinguish it from the FS-0040 cross-PR stale-citation audit.
 * Provide Bats regression coverage under `test/FS-0058/` for resolved,
-  unresolved, exempted, malformed-input, and invalid-input scenarios.
+  unresolved, exempted, malformed-input, and invalid-input scenarios, and for
+  the fail-closed scanner paths (an id-less registry file, the grep fallback
+  with `rg` absent, a ripgrep read error).
 * Author FS-0058 and PLAN-0063, and update the FS/PLAN index READMEs and
   `CHANGELOG.md` to reflect the new governed documents.
 * Move the previously misplaced `test/FS-0040/citation-resolution.bats` into
@@ -112,6 +114,10 @@ under-declared plan fails later and louder.
   * `invalid exemption token exits 2 with a diagnostic`
   * `malformed environment exemption exits 2 instead of aborting silently`
   * `non-directory CA_TARGET_REPO exits 2`
+  * `a bad RIPGREP_CONFIG_PATH does not produce a false OK`
+  * `an id-less registry file does not abort the scan`
+  * `the grep fallback runs when rg is absent from PATH`
+  * `a ripgrep read error fails closed instead of reporting OK`
 
 ## 4. Files to Be Modified
 
@@ -187,6 +193,12 @@ under-declared plan fails later and louder.
 * An exemption token that is not a governed ID is a usage error (`2`), not a
   silently dropped entry: a filtering pipeline under `set -euo pipefail`
   aborted the whole scan with exit 1 and no output before this was fixed.
+* A registry file that yields no ID — an index README, a template, a renamed
+  document — is skipped, not fatal. When one sorted last, `register_ids`
+  returned 1 and `set -euo pipefail` killed the registry pipeline with exit 1
+  and zero output before the scan ran, which reads as "unresolved citations"
+  with nothing scanned at all. Covered by `an id-less registry file does not
+  abort the scan`.
 * Exemptions must not be silently dropped when both CLI and environment
   sources are present, and both sources accept a comma- or space-separated
   list.

@@ -292,3 +292,107 @@ EOF
   [ "$status" -eq 1 ]
   echo "$output" | grep -qF "FS-9999"
 }
+
+@test "an id-less registry file does not abort the scan" {
+  local repo="$BATS_TEST_TMPDIR/id-less-registry-file"
+  new_repo "$repo"; seed_docs "$repo"
+  # One id-less file per registry directory, each named so it sorts last: the
+  # id-less file used to be the last thing register_ids saw, leaving the
+  # function returning 1, and `set -euo pipefail` killed the sort pipeline with
+  # exit 1 and zero output before the scan ran. A skipped file is normal input,
+  # not a scan failure.
+  printf '# notes\nNo front matter, no numeric ID token.\n' \
+    > "$repo/docs/specifications/FS-zzz-notes.md"
+  printf '# notes\nNo front matter, no numeric ID token.\n' \
+    > "$repo/docs/change-plans/PLAN-zzz-notes.md"
+  printf '# notes\nNo front matter, no numeric ID token.\n' \
+    > "$repo/docs/decisions/ADR-zzz-notes.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "id-less registry notes"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
+
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+  echo "$output" | grep -qF "OK: all governed-ID citations resolve"
+}
+
+@test "the grep fallback runs when rg is absent from PATH" {
+  local repo="$BATS_TEST_TMPDIR/no-rg"
+  new_repo "$repo"; seed_docs "$repo"
+  cat > "$repo/docs/specifications/FS-0001-live.md" <<'EOF'
+---
+type: feature-spec
+id: FS-0001
+status: approved
+---
+# FS-0001
+See FS-9999.
+EOF
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "cite missing fs"
+
+  # A PATH holding every external tool the scan needs except rg: the pure-grep
+  # fallback of scan_files is otherwise unreachable, so a broken fallback could
+  # ship a false OK on hosts without ripgrep. Symlinks keep the fixture honest —
+  # nothing else about the environment changes.
+  local bin="$BATS_TEST_TMPDIR/no-rg-bin"
+  mkdir -p "$bin"
+  local tool resolved
+  for tool in bash awk sed grep find sort tr basename mktemp rm cat; do
+    resolved="$(command -v "$tool" 2>/dev/null)" || continue
+    ln -sf "$resolved" "$bin/$tool"
+  done
+  [ -x "$bin/bash" ]
+  [ -x "$bin/grep" ]
+
+  # Guard the fixture itself: if rg were reachable the run below would take the
+  # ripgrep branch and this case would cover nothing.
+  run env PATH="$bin" "$bin/bash" -c 'command -v rg'
+  [ "$status" -eq 1 ]
+
+  run env CA_TARGET_REPO="$repo" PATH="$bin" "$bin/bash" "$SCRIPT"
+
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -qF "unresolved governed-ID citation"
+  echo "$output" | grep -qF "FS-9999"
+}
+
+@test "a ripgrep read error fails closed instead of reporting OK" {
+  local repo="$BATS_TEST_TMPDIR/rg-read-error"
+  new_repo "$repo"; seed_docs "$repo"
+  # The repo carries a real unresolved citation, so a read error swallowed as
+  # "no matches" would report a false OK — the failure mode this branch exists
+  # to prevent.
+  cat > "$repo/docs/specifications/FS-0001-live.md" <<'EOF'
+---
+type: feature-spec
+id: FS-0001
+status: approved
+---
+# FS-0001
+See FS-9999.
+EOF
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "cite missing fs"
+
+  # rg exit >= 2 is a read error (permission denied, unreadable file). The stub
+  # reproduces that status and records the call, so the assertions below prove
+  # the branch was reached by an actual invocation rather than skipped.
+  local bin="$BATS_TEST_TMPDIR/rg-error-bin"
+  local marker="$BATS_TEST_TMPDIR/rg-invoked"
+  mkdir -p "$bin"
+  cat > "$bin/rg" <<EOF
+#!/usr/bin/env bash
+printf 'invoked\n' >> "$marker"
+exit 2
+EOF
+  chmod +x "$bin/rg"
+
+  run env CA_TARGET_REPO="$repo" PATH="$bin:$PATH" bash "$SCRIPT"
+
+  [ "$status" -eq 2 ]
+  echo "$output" | grep -qF "ripgrep failed while scanning the governed corpus"
+  echo "$output" | grep -qF "exit 2"
+  [ -s "$marker" ]
+}
