@@ -483,6 +483,53 @@ Agent-Attribution: actor=hermes-agent; model=deepseek-v4.1-flash; role=implement
   ! echo "$output" | grep -qE "OK[[:space:]]+tagged-shallow"
 }
 
+@test "shallow clone with a resolvable floor still audits anchored at the floor (issue #221)" {
+  # The accommodation path of the shallow guard: a shallow clone whose
+  # ATTRIBUTION_MIN_ANCHOR floor DOES resolve locally must not be rejected —
+  # the audit proceeds anchored at the floor and still reports an offender
+  # (PR #255 round A MAJ-1). No fixture asserted "shallow AND floor resolves →
+  # audit proceeds" before; an over-broad guard (reject every shallow run)
+  # shipped the suite green.
+  local source="$BATS_TEST_TMPDIR/floor-shallow-source"
+  local shallow="$BATS_TEST_TMPDIR/floor-shallow"
+  build_scratch_repo "$source"
+  seed_commit "$source"
+  # History so --depth 3 stays shallow (a 3-commit source would fetch fully).
+  local j
+  for j in 1 2; do
+    printf 'pre-floor filler %d\n' "$j" > "$source/pre-$j.txt"
+    git -C "$source" add -A
+    git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+      commit -q -m "chore: pre-floor filler $j"
+  done
+  # The floor, inside the fetched shallow window so it resolves locally
+  # (third commit from head).
+  git -C "$source" tag v2.1.0
+  # Offender: agent-authored, no trailer, after the floor.
+  plant_agent_commit "$source" "feat: offender after the floor" "off.txt"
+  printf 'head filler\n' > "$source/head-filler.txt"
+  git -C "$source" add -A
+  git -C "$source" -c user.name="Joey Clark" -c user.email="administrator@ajoeofalltrades.dev" \
+    commit -q -m "chore: head filler"
+
+  git clone -q --no-local --depth 3 "file://$source" "$shallow"
+
+  # Preconditions that make this the accommodation case: the repo under audit
+  # is shallow AND the floor resolves in it.
+  [ "$(git -C "$shallow" rev-parse --is-shallow-repository)" = true ]
+  git -C "$shallow" rev-parse --verify --quiet v2.1.0
+
+  run_lint_with_shallow_state "$shallow" true
+  assert_shallow_probe_targeted "$shallow"
+
+  # The guard must NOT fire: no shallow rejection, no --unshallow instruction.
+  ! echo "$output" | grep -qF "git fetch --unshallow"
+  # And the audit still ran: the offender is reported (anchored at the floor).
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "missing Agent-Attribution trailer"
+  ! echo "$output" | grep -qE "OK[[:space:]]+floor-shallow"
+}
+
 @test "CA_SKIP_ATTRIBUTION=1 still reports SKIP on a shallow clone" {
   # The documented opt-out (scripts/README.md): an unconfigured instance that
   # sets CA_SKIP_ATTRIBUTION=1 gets SKIP, never a failure. The shallow guard is
