@@ -71,8 +71,12 @@ fail() {
 # demonstrated. So the quoted form is a hazard the same way the unquoted one
 # is, and the pairing rule covers both.
 #
-# Still deliberate non-verdicts: `$(( ))` arithmetic is skipped as its own
-# construct (its scanner is a different one).
+# Still a positional non-verdict: the `$(( ))` arithmetic construct itself is
+# paired with its closing `))` as its own scanner shape, but Bash 3.2 still
+# parses nested command and process substitutions inside arithmetic as code,
+# so their bodies are scanned the same way as top-level ones — a nested
+# unparenthesized case pattern mis-parses there just as it does unquoted
+# (real 3.2.39 rejects `x=$(( $(case "$v" in a) echo 1 ;; esac) + 1))`).
 scan_substitution_hazard() {
   python3 - "$1" <<'PY'
 import subprocess
@@ -104,8 +108,17 @@ def skip_comment(text, i):
     return len(text) if j < 0 else j + 1
 
 
-def skip_arith(text, i, n):
-    """Index after the closing '))' of a '$(( ))' arithmetic expansion."""
+def skip_arith(text, i, n, out):
+    """Index after the closing '))' of a '$(( ))' arithmetic expansion.
+
+    The arithmetic construct itself is a positional non-verdict (its scanner
+    is a different one), but Bash 3.2 still parses nested command and
+    process substitutions inside arithmetic as code, so their bodies are
+    extracted into `out` and scanned like top-level fragments instead of
+    skipped wholesale — skipping would return clean for
+    `x=$(( $(case "$v" in a) echo 1 ;; esac) + 1))`, which real Bash 3.2.39
+    refuses to parse (round-B finding).
+    """
     j = i + 3
     depth = 0
     while j < n:
@@ -119,6 +132,18 @@ def skip_arith(text, i, n):
         if c == '"':
             j = skip_dquote(text, j)
             continue
+        if text.startswith('$((', j):
+            j = skip_arith(text, j, n, out)
+            continue
+        opener = text[j:j + 2]
+        if opener == '$(' or opener == '<(' or opener == '>(':
+            close = find_close(text, j + 2, n, out)
+            if close < 0:
+                out.append((j, opener, None))
+                return n
+            out.append((j, opener, text[j + 2:close]))
+            j = close + 1
+            continue
         if c == '(':
             depth += 1
         elif c == ')':
@@ -129,7 +154,7 @@ def skip_arith(text, i, n):
     return n
 
 
-def find_close(text, i, n):
+def find_close(text, i, n, out):
     """Index of the ')' Bash 3.2's paren counter pairs with a body at i."""
     depth = 1
     while i < n:
@@ -147,9 +172,10 @@ def find_close(text, i, n):
             i = skip_comment(text, i)
             continue
         if text.startswith('$((', i):
-            i = skip_arith(text, i, n)
+            i = skip_arith(text, i, n, out)
             continue
-        if text.startswith('$(', i) or text.startswith('<(', i):
+        opener = text[i:i + 2]
+        if opener == '$(' or opener == '<(' or opener == '>(':
             depth += 1
             i += 2
             continue
@@ -185,11 +211,11 @@ def fragments(text):
     while i < n:
         c = text[i]
         if text.startswith('$((', i):
-            i = skip_arith(text, i, n)
+            i = skip_arith(text, i, n, out)
             continue
-        if text.startswith('$(', i) or text.startswith('<(', i):
-            close = find_close(text, i + 2, n)
-            opener = text[i:i + 2]
+        opener = text[i:i + 2]
+        if opener == '$(' or opener == '<(' or opener == '>(':
+            close = find_close(text, i + 2, n, out)
             if close < 0:
                 out.append((i, opener, None))
                 i = n
@@ -410,6 +436,16 @@ EOF
   cat >"$CHECK_DIR/flag-quoted-substitution.sh" <<'EOF'
 result="$(case "$1" in a) echo y ;; esac)"
 EOF
+  # Round-B finding: Bash 3.2 parses nested command substitutions inside
+  # arithmetic as code, and process substitutions with `>(`, so both shapes
+  # close the scan at the pattern's `)` and mis-parse on real 3.2.39
+  # (`bash -n` returns 2 for each; recorded by the round-B reviewer).
+  cat >"$CHECK_DIR/flag-nested-sub-in-arith.sh" <<'EOF'
+x=$(( $(case "$v" in a) echo 1 ;; esac) + 1))
+EOF
+  cat >"$CHECK_DIR/flag-out-process-substitution.sh" <<'EOF'
+cat >(case "$v" in a) echo y ;; esac)
+EOF
 
   # Negatives: real 3.2.39 accepts each of these. The parenthesized form is
   # the fix issue #214 prescribes, so flagging it would reject the remedy.
@@ -425,6 +461,18 @@ esac)
 EOF
   cat >"$CHECK_DIR/clean-process-substitution.sh" <<'EOF'
 result=<(case "$1" in
+(a) echo y ;;
+esac)
+EOF
+  # Round-B companions: the recorded paren-counting rule covers the nested
+  # arithmetic and `>(` forms the same way it covers `$(` and `<(` — the
+  # parenthesized pattern adds the nesting level, so the scanner stops at the
+  # real `)` and the fragment parses.
+  cat >"$CHECK_DIR/clean-parenthesized-case-in-arith.sh" <<'EOF'
+x=$(( $(case "$v" in (a) echo y ;; esac) + 1))
+EOF
+  cat >"$CHECK_DIR/clean-out-process-substitution.sh" <<'EOF'
+cat >(case "$1" in
 (a) echo y ;;
 esac)
 EOF
