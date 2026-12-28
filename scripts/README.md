@@ -384,10 +384,10 @@ depth, which is the wrong place to start looking.
 **Bash 3.2 compatibility — the opt-in test.** The script header claims
 "Bash 3.2+" support because stock macOS ships Bash 3.2, and the claim is only
 *verified* when a 3.2 binary actually parsed and ran the gate.
-`test/FS-0022/bash32-compat.bats` (issue #214) is that check:
+`test/FS-0049/bash32-compat.bats` (issue #214) is that check:
 
 ```sh
-CA_BASH32=/path/to/bash-3.2 bats test/FS-0022/bash32-compat.bats
+CA_BASH32=/path/to/bash-3.2 bats test/FS-0049/bash32-compat.bats
 ```
 
 The binary is resolved `BASH32_BIN` → `CA_BASH32` → `bash-3.2` on `PATH`. Three

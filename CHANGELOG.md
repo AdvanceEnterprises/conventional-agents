@@ -91,14 +91,20 @@ For this project (a documentation/standards kit), semver follows the
   case-insensitively, so `bash 3.2/4.3` and the `integrations/` scripts count.
   The fixture reproduces Bash 3.2's command-substitution scanner, which counts
   parentheses without knowing a `case` pattern: a pattern's own `)` closes
-  `$(...)`/`<(...)` early and the rest of the script fails to parse. It rejects
-  that unparenthesized form and accepts the parenthesized pattern form issue
-  #214 prescribes, so the documented remedy does not trip the guard. Each
-  claiming script is also parse-checked under a real Bash 3.2 binary supplied
-  through `BASH32_BIN`, `CA_BASH32`, or `bash-3.2` on `PATH`; the binary's
-  version is asserted, a configured-but-invalid path fails instead of skipping,
-  and `scripts/README.md` documents the opt-in and the difference between a
-  skipped run and verified Bash 3.2 evidence.
+  `$(...)`/`<(...)` early. Unquoted, the rest of the script fails to parse;
+  inside a double-quoted word the parse may still pass, but under GNU Bash
+  3.2.57 the runtime truncates the substitution there and executes the
+  remainder as script source — a silent mis-execution the round-A review
+  demonstrated — so the scan covers quoted substitutions the same way. It
+  rejects the unparenthesized (quoted and unquoted) form and accepts the
+  parenthesized pattern form issue #214 prescribes, so the documented remedy
+  does not trip the guard. The fixture suite lives at
+  `test/FS-0049/bash32-compat.bats` (moved there per FS-0049/PLAN-0055).
+  Each claiming script is also parse-checked under a real Bash 3.2 binary
+  supplied through `BASH32_BIN`, `CA_BASH32`, or `bash-3.2` on `PATH`; the
+  binary's version is asserted, a configured-but-invalid path fails instead
+  of skipping, and `scripts/README.md` documents the opt-in and the
+  difference between a skipped run and verified Bash 3.2 evidence.
 - **Claude Code runtime binding (`FS-0030`).** The framework's first agent-runtime
   binding ships under `integrations/runtimes/claude-code/`: a plugin manifest
   (`claude plugin validate` clean), synced skill copies sourced from

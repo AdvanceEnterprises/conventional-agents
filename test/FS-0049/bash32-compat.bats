@@ -60,10 +60,19 @@ fail() {
 # to parse. A failing fragment means the real closing paren is hidden behind a
 # token Bash 3.2 does not recognise as a pattern — a genuine 3.2 parse error.
 #
-# Deliberate non-verdicts: substitutions opened inside a double-quoted string
-# are skipped, because Bash 3.2 scans those for a matching `)` without parsing
-# the body and accepts the unparenthesized form there (verified against 3.2.39);
-# `$(( ))` arithmetic is skipped as its own construct.
+# Double-quoted words are scanned too, and the quotes change the FALLOUT, not
+# the verdict: Bash 3.2's scanner runs from the `$( into the matching `)`
+# regardless of quoting, so a pattern's `)` closes the substitution just as
+# early inside a dquote. Unquoted, the remainder fails to parse (exit-time
+# failure). Inside `result="$(case "$1" in a) echo y ;; esac)"` under real GNU
+# Bash 3.2.57, however, `bash -n` PASSES while the runtime truncates the
+# substitution at the pattern's `)` and the remainder of the script executes as
+# script source — a silent mis-execution the round-A review of this suite
+# demonstrated. So the quoted form is a hazard the same way the unquoted one
+# is, and the pairing rule covers both.
+#
+# Still deliberate non-verdicts: `$(( ))` arithmetic is skipped as its own
+# construct (its scanner is a different one).
 scan_substitution_hazard() {
   python3 - "$1" <<'PY'
 import subprocess
@@ -159,24 +168,22 @@ def find_close(text, i, n):
 
 
 def fragments(text):
-    """(offset, opener, body) for every substitution Bash 3.2 parses as code."""
+    """(offset, opener, body) for every substitution Bash 3.2 parses as code.
+
+    Double-quoted words are scanned, not skipped: Bash 3.2's substitution
+    scanner runs to the paired `)` regardless of quoting, so the body of a
+    quoted `$(...)` can end up executing as script source at runtime even
+    though `bash -n` accepts the shellword (see scan_substitution_hazard's
+    header comment). Inside a dquote the `\"` toggles quoting state, `'` is
+    literal and `#` starts no comment, so the loop tracks which state it is
+    in rather than skipping to the closing quote.
+    """
     n = len(text)
     out = []
     i = 0
+    in_dquote = False
     while i < n:
         c = text[i]
-        if c == '\\':
-            i += 2
-            continue
-        if c == "'":
-            i = skip_squote(text, i)
-            continue
-        if c == '"':
-            i = skip_dquote(text, i)
-            continue
-        if c == '#' and (i == 0 or text[i - 1] in WORD_START):
-            i = skip_comment(text, i)
-            continue
         if text.startswith('$((', i):
             i = skip_arith(text, i, n)
             continue
@@ -189,6 +196,24 @@ def fragments(text):
                 continue
             out.append((i, opener, text[i + 2:close]))
             i = close + 1
+            continue
+        if c == '\\':
+            i += 2
+            continue
+        if in_dquote:
+            if c == '\"':
+                in_dquote = False
+            i += 1
+            continue
+        if c == '\"':
+            in_dquote = True
+            i += 1
+            continue
+        if c == "'":
+            i = skip_squote(text, i)
+            continue
+        if c == '#' and (i == 0 or text[i - 1] in WORD_START):
+            i = skip_comment(text, i)
             continue
         i += 1
     return out
@@ -256,8 +281,14 @@ claiming_scripts() {
   local f
   git -C "$REPO_ROOT" ls-files -z -- '*.sh' |
     while IFS= read -r -d '' f; do
-      grep -qiE 'bash[- ]?3\.2' "$REPO_ROOT/$f" && printf '%s\n' "$REPO_ROOT/$f"
+      # `grep && printf` would make the pipeline's status a grep result and
+      # abort the caller's capture when the last scanned file lacks the
+      # marker (round-A finding); state each file's outcome explicitly.
+      if grep -qiE 'bash[- ]?3\.2' "$REPO_ROOT/$f" 2>/dev/null; then
+        printf '%s\n' "$REPO_ROOT/$f"
+      fi
     done
+  return 0
 }
 
 # resolve_bash32 — set BASH32 to a verified Bash 3.2 binary and
@@ -372,6 +403,13 @@ EOF
   cat >"$CHECK_DIR/flag-unparenthesized-second-pattern.sh" <<'EOF'
 result=$(case "$v" in (a) echo ;; b) echo ;; esac)
 EOF
+  # Quoted hazard (round-A finding): `bash -n` passes this, the scan must not.
+  # Under real 3.2.57 the runtime truncates the substitution at the pattern's
+  # `)` and the remainder executes as script source (bash 5 returns `out=[yes]`)
+  # — quoted fallout, same verdict.
+  cat >"$CHECK_DIR/flag-quoted-substitution.sh" <<'EOF'
+result="$(case "$1" in a) echo y ;; esac)"
+EOF
 
   # Negatives: real 3.2.39 accepts each of these. The parenthesized form is
   # the fix issue #214 prescribes, so flagging it would reject the remedy.
@@ -389,9 +427,6 @@ EOF
 result=<(case "$1" in
 (a) echo y ;;
 esac)
-EOF
-  cat >"$CHECK_DIR/clean-quoted-substitution.sh" <<'EOF'
-result="$(case "$1" in a) echo y ;; esac)"
 EOF
   cat >"$CHECK_DIR/clean-top-level-case.sh" <<'EOF'
 case "$1" in a) echo y ;; esac
@@ -426,26 +461,31 @@ EOF
   # Issue #214 was a class bug, not one line: any substitution Bash 3.2 closes
   # early takes the rest of the script with it. PR #215 removed the known
   # incident; this scan covers every tracked script that advertises the claim.
-  local claims=""
+  local claims="" f
   claims="$(claiming_scripts)"
   [ -n "$claims" ] || fail "no Bash 3.2 compatibility claims found under $REPO_ROOT — the scan roots or the marker are wrong"
 
-  local f
-  for f in $claims; do
+  # Read the list line by line so a path containing a space cannot split
+  # (round-A finding); `for f in $claims` word-splits.
+  while IFS= read -r f; do
     run scan_substitution_hazard "$f"
-    if [ "$status" -eq 2 ]; then
-      echo "$output"
-      fail "substitution scan could not read $f"
-    fi
-    if [ "$status" -ne 0 ]; then
+    # Branch on the scan's own contract (round-A finding): 0 clean, 1 real
+    # detection, anything else is a scanner/interpreter failure that must
+    # never be presented as a compatibility verdict.
+    if [ "$status" -eq 0 ]; then
+      continue
+    elif [ "$status" -eq 1 ]; then
       echo "$output"
       fail "Bash 3.2 would mis-scan a substitution in $f"
+    else
+      echo "$output"
+      fail "substitution scan could not run for $f (exit $status; a tool failure, NOT a detection)"
     fi
-  done
+  done < <(printf '%s\n' "$claims")
 }
 
 @test "bash32: every script advertising Bash 3.2 compatibility parses under a real bash 3.2 when available" {
-  local rc=0
+  local rc=0 claims="" f
   resolve_bash32 || rc=$?
   if [ "$rc" -eq 10 ]; then
     skip "$BASH32_ERROR"
@@ -455,17 +495,15 @@ EOF
   fi
   echo "# using $BASH32_VERSION"
 
-  local claims=""
   claims="$(claiming_scripts)"
   [ -n "$claims" ] || fail "no Bash 3.2 compatibility claims found under $REPO_ROOT"
 
-  local f
-  for f in $claims; do
+  while IFS= read -r f; do
     run "$BASH32" -n "$f"
     if [ "$status" -ne 0 ]; then
       echo "FAIL: $f"
       echo "$output"
       fail "$f does not parse under $BASH32_VERSION"
     fi
-  done
+  done < <(printf '%s\n' "$claims")
 }
