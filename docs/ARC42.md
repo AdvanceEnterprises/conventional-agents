@@ -8,7 +8,7 @@ owner: project maintainers
 related_adrs: [ADR-0003, ADR-0017, ADR-0024]
 tags: [architecture, arc42, governance]
 created: 2026-01-29
-updated: 2026-12-01
+updated: 2026-12-28
 ---
 
 <!-- markdownlint-disable-file MD025 -->
