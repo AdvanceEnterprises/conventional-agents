@@ -13,6 +13,21 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Added
 
+#### FS-0055: Re-approval diagnostics for amended PLANs
+
+- Consumers running `scripts/check-status.sh` now receive a failure when a
+  previously human-approved PLAN is touched again without a matching
+  `Approved-By:` trailer. The diagnostic names the voiding commit and gives
+  both recovery paths; draft plans remain outside the rule-6 status boundary.
+
+#### Delivery reconciliation: FS-0055 / PLAN-0062 flip `approved` -> `implemented`
+
+- **FS-0055 and PLAN-0062 are now `implemented`.** The rule 6a implementation
+  landed on trunk with green CI, the focused bats suite (`BATS 38/38 PASS`),
+  and the CHANGELOG entry above. The delivery audit flagged the pair as
+  delivered-but-approved, and rule 1 requires the FS and its primary PLAN to
+  move together. The `Approved-By:` record is unchanged.
+
 #### Public-flip preparation: CODEOWNERS (G9)
 
 - **Adds `CODEOWNERS`** routing every path to the human maintainer. With the

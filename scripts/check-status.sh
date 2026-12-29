@@ -875,6 +875,7 @@ for plan_file in "$PLAN_DIR"/PLAN-*.md; do
   plan_approved_by=$(get_field "$plan_file" "approved_by")
   approval_ok=""
   approval_note=""
+  approving_sha=""
   if [ -n "$plan_approved_by" ]; then
     fm_email=$(printf '%s' "$plan_approved_by" | sed -nE 's/.*<([^>]+)>.*/\1/p')
     if [ -n "$fm_email" ]; then
@@ -904,6 +905,47 @@ for plan_file in "$PLAN_DIR"/PLAN-*.md; do
         else
           approval_note="touches: has changed since the approving commit ($approving_sha); the approval does not cover it"
         fi
+      fi
+    fi
+  fi
+
+  # --- rule 6a: detect a voided human approval (FS-0055) ----------------------
+  # Rule 6's lookup above accepts a matching trailer only on the most recent
+  # plan-touching commit. When that commit has none, look backward for the most
+  # recent matching human approval. This stays inside rule 6's approved|in-progress
+  # guard above, so draft plans are never examined here.
+  if [ -n "$plan_approved_by" ] && [ -z "$approving_sha" ]; then
+    fm_email=$(printf '%s' "$plan_approved_by" | sed -nE 's/.*<([^>]+)>.*/\1/p')
+    if [ -n "$fm_email" ]; then
+      latest_touching_sha=$(git -C "$REPO_ROOT" log -n 1 --format='%H' -- "$plan_file" 2>/dev/null)
+      prior_approval_sha=$(git -C "$REPO_ROOT" log \
+        --fixed-strings --regexp-ignore-case --grep='Approved-By:' \
+        --format='%H%x1f%ae%x1f%(trailers:key=Approved-By,valueonly,separator=%x1e)' \
+        -- "$plan_file" 2>/dev/null |
+        FM_APPROVER_EMAIL="$fm_email" LATEST_TOUCHING_SHA="$latest_touching_sha" awk -F '\037' '
+          BEGIN {
+            wanted=tolower(ENVIRON["FM_APPROVER_EMAIL"])
+            latest=ENVIRON["LATEST_TOUCHING_SHA"]
+          }
+          $1 != latest {
+            author=tolower($2)
+            trailer_count=split($3, trailers, "\036")
+            for (i=1; i<=trailer_count; i++) {
+              if (match(trailers[i], /<[^>]+>/)) {
+                email=tolower(substr(trailers[i], RSTART + 1, RLENGTH - 2))
+                if (email == wanted && author != email) {
+                  print $1
+                  exit
+                }
+              }
+            }
+          }')
+
+      if [ -n "$prior_approval_sha" ] && [ -n "$latest_touching_sha" ]; then
+        echo "ERROR: $plan_name was amended after its Approved-By record."
+        echo "       Voiding commit: $latest_touching_sha."
+        echo "       Recover by (1) re-carrying Approved-By on a new commit that touches this plan, or (2) setting status: draft and re-approving. See ADR-0026, ADR-0050."
+        errors=$((errors+1))
       fi
     fi
   fi
