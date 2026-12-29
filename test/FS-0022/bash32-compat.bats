@@ -39,15 +39,20 @@ setup() {
   local b32="" source=""
   # Track whether the binary came from an explicit input: an explicitly
   # configured but invalid path is an error (FS-0049), not an absent optional
-  # binary. Only the genuinely-unsupplied case may skip.
-  if [ -n "${CA_BASH32+x}" ]; then
+  # binary. Only the genuinely-unsupplied case may skip. A set-but-empty
+  # variable (an unresolved CI export is the common way this happens) must
+  # fail closed, never silently downgrade to PATH discovery or a skip.
+  if [ -n "${CA_BASH32:-}" ]; then
     b32="$CA_BASH32"
     source="CA_BASH32"
-  elif [ -n "${BASH32_BIN+x}" ]; then
+  elif [ -n "${BASH32_BIN:-}" ]; then
     b32="$BASH32_BIN"
     source="BASH32_BIN"
-  fi
-  if [ -z "$b32" ]; then
+  elif [ -n "${CA_BASH32+x}" ] || [ -n "${BASH32_BIN+x}" ]; then
+    echo "CA_BASH32 or BASH32_BIN is set but empty — this would silently skip the Bash 3.2 assertion; set it to an executable Bash 3.2 binary path or unset it" >&2
+    false
+    return 1
+  else
     b32="$(command -v bash-3.2 || true)"
     if [ -z "$b32" ]; then
       skip "no Bash 3.2 binary available (set CA_BASH32 or BASH32_BIN, or install bash-3.2 as an opt-in)"
