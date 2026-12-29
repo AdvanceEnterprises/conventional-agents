@@ -128,8 +128,9 @@ is_exempt() {
 # front-matter id: from the leading `---` block, and only when it matches this
 # directory's namespace (FS/PLAN/ADR); otherwise we derive the ID from the
 # filename token. Either way, the file must live in the correct directory for
-# its type — a body line that happens to start with `id:` (an example) or a
-# front-matter id: from a different namespace never registers the wrong ID.
+# its type — a body line that happens to start with `id:` (an example), a body
+# horizontal rule, or a front-matter id: from a different namespace never
+# registers the wrong ID.
 register_ids() {
   local dir="$1" prefix="$2"
   local file id
@@ -137,13 +138,19 @@ register_ids() {
     [ -f "$file" ] || continue
     id=""
     if [ -r "$file" ]; then
-      # Read only the leading --- front-matter block; stop at its closing ---.
+      # Only a `---` on line 1 of the file opens front matter, and the block
+      # closes at the next `---`. A body horizontal rule (markdown setext or
+      # thematic break) must never put the parser in front-matter mode: a
+      # malformed registry doc with a body `id:` line would otherwise register
+      # that ID instead of deriving the filename token and hide the body's
+      # unresolved citation.
       id="$(awk '
-        /^---[[:space:]]*$/ {
-          if (fm) exit
+        NR == 1 {
+          if ($0 !~ /^---[[:space:]]*$/) exit
           fm = 1
           next
         }
+        fm && /^---[[:space:]]*$/ { exit }
         fm && /^id:[[:space:]]*/ {
           val = substr($0, index($0, ":") + 1)
           sub(/^[[:space:]]*"?/, "", val)
@@ -240,16 +247,24 @@ SCAN_TARGETS=(
   "docs/decisions"
 )
 
-# Build a list of actual files, including READMEs and any .md under the
+# Build a list of actual files, including READMEs and any top-level .md in the
 # three registry directories. Paths are emitted relative to REPO_ROOT (the
 # script cd'd there above) so the `file: token` parse below does not split on
 # a `:` that happens to appear in the absolute checkout path.
+#
+# Portable traversal: a plain shell glob, no `find -maxdepth`. That GNU-only
+# predicate is rejected by macOS BSD find; running it inside process
+# substitution swallowed the error, emptied SCAN_FILES, and made the script
+# abort with "no governed documents to scan" instead of scanning. The glob
+# keeps the same top-level-only scope; the loud empty-scan guard below is
+# retained so a genuinely empty corpus still fails loudly.
 SCAN_FILES=()
 for target in "${SCAN_TARGETS[@]}"; do
   [ -d "$target" ] || continue
-  while IFS= read -r f; do
-    [ -n "$f" ] && SCAN_FILES+=("$f")
-  done < <(find "$target" -maxdepth 1 -type f -name '*.md' | sort)
+  for f in "$target"/*.md; do
+    [ -f "$f" ] || continue
+    SCAN_FILES+=("$f")
+  done
 done
 
 # Also include docs/operations/ARC42.md if it exists — it is the registry-shaped

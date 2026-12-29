@@ -396,3 +396,82 @@ EOF
   echo "$output" | grep -qF "exit 2"
   [ -s "$marker" ]
 }
+
+@test "a body horizontal rule is not front matter: the filename ID is kept (M2)" {
+  local repo="$BATS_TEST_TMPDIR/body-frontmatter"
+  new_repo "$repo"; seed_docs "$repo"
+  # A malformed registry doc with `---` / `id: FS-0777` / `---` in its BODY:
+  # the old parser treated any `---` line as front matter, registered FS-0777
+  # instead of deriving FS-0002 from the filename, and the body citation
+  # `FS-0777` then falsely resolved — exit 0, no findings.
+  cat > "$repo/docs/specifications/FS-0002-body-rule.md" <<'EOF'
+# FS-0002
+
+---
+
+id: FS-0777
+
+---
+
+Cites FS-0777.
+EOF
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "body horizontal rule not front matter"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
+
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -qF "docs/specifications/FS-0002-body-rule.md"
+  echo "$output" | grep -qF "FS-0777"
+}
+
+@test "a failing find cannot empty the scan (M1, portable traversal)" {
+  local repo="$BATS_TEST_TMPDIR/find-fails"
+  new_repo "$repo"; seed_docs "$repo"
+  cat > "$repo/docs/specifications/FS-0001-live.md" <<'EOF'
+---
+type: feature-spec
+id: FS-0001
+status: approved
+---
+# FS-0001
+See FS-9999.
+EOF
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "cite missing fs"
+
+  # Simulate macOS BSD find: GNU-only `-maxdepth` is rejected with a usage
+  # error and exit 1. The old code ran find inside process substitution, so the
+  # error was swallowed, SCAN_FILES stayed empty, and the script reported
+  # "no governed documents to scan" instead of scanning. Traversal no longer
+  # shells out to find at all.
+  local bin="$BATS_TEST_TMPDIR/find-fails-bin"
+  local stub="$bin/find"
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\necho "find: -maxdepth: unknown option" >&2\nexit 1\n' > "$stub"
+  chmod +x "$stub"
+
+  run env CA_TARGET_REPO="$repo" PATH="$bin:$PATH" bash "$SCRIPT"
+
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -qF "unresolved governed-ID citation"
+  echo "$output" | grep -qF "FS-9999"
+}
+
+@test "the scan stays at the top level of each registry directory" {
+  local repo="$BATS_TEST_TMPDIR/top-level-scope"
+  new_repo "$repo"; seed_docs "$repo"
+  # Markdown nested below a registry directory is out of scope (FS-0058): the
+  # glob replaces the GNU `find -maxdepth 1` without widening the corpus.
+  mkdir -p "$repo/docs/specifications/nested"
+  printf '# notes\nCites FS-9999 in a nested file.\n' \
+    > "$repo/docs/specifications/nested/notes.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "nested markdown out of scope"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT"
+
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+  echo "$output" | grep -qF "OK: all governed-ID citations resolve"
+}
