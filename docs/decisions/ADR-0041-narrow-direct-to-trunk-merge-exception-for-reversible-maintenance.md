@@ -8,7 +8,7 @@ related_specs:
   - FS-0022
 superseded_by: null
 created: 2026-09-11
-updated: 2026-09-11
+updated: 2026-12-29
 ---
 
 # ADR-0041: Narrow direct-to-trunk merge exception for reversible maintenance categories, audited by a maintenance digest
@@ -173,18 +173,40 @@ content, not just changed paths — deferred until that tooling exists):**
    required status check `eligibility-gate`, gating every merge.
 3. `eligibility-gate` passes iff `(diff fully within an eligible Phase-1/2
    category AND CI green)` OR `(the PR carries an explicit human review
-   approval AND CI green)`. The human-approval branch means a review
-   submitted by a human account — never CI green alone — and the ruleset in
-   control 2 must require it for every merge that does not satisfy the
-   eligible-category branch. Anything outside the category list still
-   requires the human-approval branch of that OR — unchanged from today.
+   approval AND CI green)`. The OR is a server-side mechanism, not
+   configuration shorthand or a promise: GitHub resolves a required status
+   check by its most recent check run for the head SHA, so the required check
+   name `eligibility-gate` is published by two reporters defined identically
+   in `FS-0056` §Approval Semantics — the category reporter (the
+   `lint-docs.yml` `eligibility-gate` job, which fails closed on anything
+   outside an eligible category) and the override reporter
+   (`.github/workflows/eligibility-gate-override.yml`, a `workflow_dispatch`
+   -only workflow keyed to a named PR via `pr_number` and `head_sha` inputs)
+   which re-verifies, from GitHub's server-side state via the API and never
+   from caller-supplied claims: `head_sha` equal to the PR's current head, an
+   `APPROVED` review from a reviewer in the `ELIGIBILITY_GATE_HUMAN_REVIEWERS`
+   Actions allowlist variable, and a non-dismissed approval (the
+   trunk-protection change enables "dismiss stale pull request approvals when
+   new commits are pushed"). Dispatch requires write access but is never the
+   authority — `ADR-0018`/`ADR-0047` make performer identity
+   non-authoritative, and GitHub's rule that a PR author cannot self-approve
+   keeps the agent's shared identity off the human branch. The override
+   publishes the same `eligibility-gate` check name on the verified head SHA,
+   and `failure` on any unmet, ambiguous, or unverifiable condition — fail
+   closed. The human-approval branch means a review submitted by a human
+   account — never CI green alone — and the ruleset in control 2 must require
+   it for every merge that does not satisfy the eligible-category branch.
+   Anything outside the category list still requires the human-approval
+   branch of that OR — unchanged from today.
 4. Merge strategy is rebase-merge per ADR-0025 (merge-commit fallback only if
    rebase is blocked). Squash is not permitted for eligible-category
    auto-merges, so per-commit `Agent-Attribution:` trailers land on `trunk`
    intact.
 5. Each maintenance sweep produces a minimal digest: repository, PR, commit
-   range, touched paths, category matched, actor/model/session attribution,
-   check results, and a rollback reference (`git revert <sha>`). This ships
+   range, touched paths, category matched, per-commit
+   `actor`/`model`/`session` attribution (commit-keyed per `FS-0056`'s digest
+   schema — a rebase-merged PR may carry different trailers per commit), check
+   results, and a rollback reference (`git revert <sha>`). This ships
    as a small script reading `git log`/trailers — it does not wait on issue
    #146's flow-report read-model, and is explicitly superseded by that work
    once it lands.
@@ -259,10 +281,12 @@ content, not just changed paths — deferred until that tooling exists):**
   section's super-gate text must be updated to record the project-level
   exception. Per ADR-0030 the edit is held until this ADR is `accepted` and
   ships with the companion FS/PLAN, not with this decision record.
-- The companion FS must define: the exact category-matching logic (path
+- The companion FS must also define: the exact category-matching logic (path
   globs for Phase 1; diff-content predicates for Phase 2), the digest schema
-  and its storage location, the sunset cadence, and the halt/rollback
-  procedure referenced in Required Controls item 6.
+  and its storage location, the sunset cadence, the halt/rollback
+  procedure referenced in Required Controls item 6, and the server-side
+  two-reporter mechanism that realizes Required Control 3's OR (defined in
+  `FS-0056` §Approval Semantics).
 - `docs/decisions/README.md` is updated in this PR to list ADR-0041 as
   `proposed`.
 
