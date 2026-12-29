@@ -274,7 +274,8 @@ capability mapping; this layer provides mechanisms it already names.
 - **SC-24.** Given any file under `integrations/github/ci-templates/` or
   `integrations/github/templates/`, when it is inspected, then it contains no
   organisation name, repository name, project number, node ID, field or option
-  ID, or secret value (`ADR-0032`).
+  ID, or secret value (following the same reasoning captured in the proposed
+  `ADR-0032`).
 - **SC-25.** Given any file under `integrations/github/`, when it is inspected, then it
   contains no `schedule:` trigger (`ADR-0037` §2).
 - **SC-26.** Given `ci-templates/submodule-checkout.yml`, when it is inspected, then its

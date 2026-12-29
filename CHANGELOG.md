@@ -95,7 +95,9 @@ For this project (a documentation/standards kit), semver follows the
   PLAN-0051–PLAN-0053).** Specify an accepted-ADR authority check,
   whole-corpus governance triggers and trunk review enforcement, and a
   regression-audited consumer-boundary cleanup. These documents remain drafts;
-  they authorize no implementation or live ruleset changes.
+  they authorize no implementation or live ruleset changes. Superseded for
+  FS-0045 and PLAN-0051: both are approved by recorded approval per ADR-0026
+  (see the entry below).
 - **Accepted-ADR authority sweep for issue #209 (FS-0045, PLAN-0051).** Rewords
   current-state references to the proposed ADRs `ADR-0032`, `ADR-0036`, and
   `ADR-0043` from binding to conditional or points them at accepted ADRs.

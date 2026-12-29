@@ -77,7 +77,8 @@ of Milestone and Priority, and no planning field is a lifecycle axis.
   cadence, WIP limits, priority *meanings*, and rollover *policy* are
   consumer choices, not framework rules.
 - Permission-level prevention of agent field edits (GitHub Projects v2 has
-  no per-field ACL — see `ADR-0043`).
+  no per-field ACL — as proposed in `ADR-0043`; the contract remains
+  provisional until that ADR is accepted).
 - Making `Milestone` a Project custom field or a lifecycle axis.
 - Changing `FS-0018`'s three-axis schema (Type/Phase/Parked state).
 
@@ -101,8 +102,8 @@ The binding README documents, for each planning field:
 ### SC-2: Authority matrix and evidence requirement
 
 The binding documents the three write authorities (human primary; agent
-read/recommend; the three sanctioned agent writes) matching `ADR-0043`
-Decision 2, and requires that every sanctioned agent write:
+read/recommend; the three sanctioned agent writes) matching the proposed
+`ADR-0043` Decision 2, and requires that every sanctioned agent write:
 
 - is idempotent (repeat application produces the same state),
 - is attributable (git/CLI identity + `Agent-Attribution` trailer or

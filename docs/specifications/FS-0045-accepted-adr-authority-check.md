@@ -10,7 +10,6 @@ interfaces:
   - "scripts/README.md"
   - "scripts/run-validation.sh"
   - "package.json"
-  - ".github/workflows/lint-docs.yml"
   - "test/FS-0045/**"
   - "INTEGRATION.md"
   - "README.md"
@@ -67,7 +66,7 @@ PARSING_HINTS:
   scope.
 - The implementation touches `scripts/` and `package.json`, which are reserved
   by ADR-0027. PLAN-0051's `touches:` set is expanded to the full
-  `interfaces:` surface below, and the approving commit carries the
+  `interfaces:` surface above, and the approving commit carries the
   `Approved-By:` / `Approved-Artifacts:` trailers required by ADR-0026.
 
 ## Summary
