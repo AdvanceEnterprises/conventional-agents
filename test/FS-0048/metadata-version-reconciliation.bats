@@ -21,8 +21,8 @@ teardown() {
   if [ -f "${INTEGRATION_BACKUP:-}" ]; then
     cp "$INTEGRATION_BACKUP" "$REPO_ROOT/INTEGRATION.md"
   fi
-  if [ -f "${DECISIONS_README_BACKUP:-}" ]; then
-    cp "$DECISIONS_README_BACKUP" "$REPO_ROOT/docs/decisions/README.md"
+  if [ -f "${PLANS_README_BACKUP:-}" ]; then
+    cp "$PLANS_README_BACKUP" "$REPO_ROOT/docs/change-plans/README.md"
   fi
   find "$REPO_ROOT/docs/decisions" -name '_fs0048_probe.md' -delete 2>/dev/null || true
 }
@@ -111,25 +111,26 @@ teardown() {
 
 # --- SC-6 negative path: a swapped index pair is caught by the runtime gate ---
 
-@test "fs0048: a swapped ADR index pair fails check-status (SC-6 negative)" {
-  # FS-0048 SC-6 requires the ordering validation to flag a deliberately
-  # swapped pair. Swap the first two rows of the ADR index table in
-  # docs/decisions/README.md; check-status rule 2a must exit non-zero and name
-  # the ordering violation. Teardown restores the original file.
-  local readme="$REPO_ROOT/docs/decisions/README.md"
-  cp "$readme" "$BATS_TEST_TMPDIR/decisions.readme.orig"
-  DECISIONS_README_BACKUP="$BATS_TEST_TMPDIR/decisions.readme.orig"
+@test "fs0048: a swapped PLAN index pair fails check-status (SC-6 negative)" {
+  # FS-0048 SC-6 specifies the FS and PLAN index tables: it requires the
+  # ordering validation to flag a deliberately swapped pair. Swap the first
+  # two rows of the PLAN index table in docs/change-plans/README.md;
+  # check-status rule 2a must exit non-zero and name the ordering violation.
+  # Teardown restores the original file.
+  local readme="$REPO_ROOT/docs/change-plans/README.md"
+  cp "$readme" "$BATS_TEST_TMPDIR/plans.readme.orig"
+  PLANS_README_BACKUP="$BATS_TEST_TMPDIR/plans.readme.orig"
   awk '
-    /^\| ADR-[0-9]+ / {
+    /^\| PLAN-[0-9]+ / {
       if (swap_state == 0) { first = $0; swap_state = 1; next }
       if (swap_state == 1) { print $0; print first; swap_state = 2; next }
     }
     { print }
-  ' "$readme" > "$BATS_TEST_TMPDIR/decisions.readme.mod"
-  ! cmp -s "$readme" "$BATS_TEST_TMPDIR/decisions.readme.mod"
-  cp "$BATS_TEST_TMPDIR/decisions.readme.mod" "$readme"
+  ' "$readme" > "$BATS_TEST_TMPDIR/plans.readme.mod"
+  ! cmp -s "$readme" "$BATS_TEST_TMPDIR/plans.readme.mod"
+  cp "$BATS_TEST_TMPDIR/plans.readme.mod" "$readme"
   run bash "$CHECK_STATUS"
-  cp "$DECISIONS_README_BACKUP" "$readme"
+  cp "$PLANS_README_BACKUP" "$readme"
   [ "$status" -eq 1 ]
   echo "$output" | grep -qF "ascending numeric-ID order"
 }

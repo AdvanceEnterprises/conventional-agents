@@ -195,7 +195,9 @@ For this project (a documentation/standards kit), semver follows the
 - **Approved governance package for issue #212 (FS-0048, PLAN-0054).**
   Records the human approval of FS-0048 and PLAN-0054 and the exact
   reserved-path implementation scope: `updated:` on every ADR and in the ADR
-  template, freshness coverage across ADRs/specs/change-plans, `package.json`
+  template, freshness coverage across `workflows/`, `guidelines/`, and
+  `docs/decisions/` (as implemented by `check-freshness.sh` in self-check
+  mode), `package.json`
   as the single version authority with display-marker validation in
   `check-status.sh`, the aligned ADR status vocabulary, and the documented
   FS/PLAN index ordering. The implementation ships in the follow-up

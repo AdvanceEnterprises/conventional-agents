@@ -468,11 +468,14 @@ check_readme_sync "$PLAN_README" "$PLAN_DIR" "PLAN"
 
 # --- rule 2a: index ordering (FS-0048 SC-6) -----------------------------------
 
-# FS-0048 SC-6 requires a runtime ordering validation: each governed index table
-# must list its rows in ascending numeric-ID order, so a swapped or out-of-order
-# pair is caught rather than silently read past. Leading zeros in the ID (per
-# the FS/PLAN/ADR naming convention) are stripped before the numeric compare;
-# `$((10#...))` also keeps IDs like `0009` from being read as octal.
+# FS-0048 SC-6 requires a runtime ordering validation over the FS and PLAN
+# index tables: each must list its rows in ascending numeric-ID order, so a
+# swapped or out-of-order pair is caught rather than silently read past.
+# Leading zeros in the ID (per the FS/PLAN naming convention) are stripped
+# before the numeric compare; `$((10#...))` also keeps IDs like `0009` from
+# being read as octal. The ADR index is deliberately out of scope: FS-0048
+# SC-6 specifies the FS and PLAN tables only, and PLAN-0054 documents the
+# rule in the FS and PLAN index READMEs.
 
 check_index_order() {
   local readme="$1" prefix="$2"
@@ -492,7 +495,6 @@ check_index_order() {
 
 check_index_order "$FS_README"   "FS"
 check_index_order "$PLAN_README" "PLAN"
-check_index_order "$ADR_README"  "ADR"
 
 # --- rule 2b: README index row uniqueness (issue #273) -----------------------
 #
