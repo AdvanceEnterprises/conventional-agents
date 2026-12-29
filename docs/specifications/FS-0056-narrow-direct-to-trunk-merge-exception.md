@@ -40,7 +40,7 @@ tags:
   - merge-gate
   - autonomy
 created: 2026-10-27
-updated: 2026-10-29
+updated: 2026-12-29
 ---
 <!--
 PARSING_HINTS:
@@ -70,9 +70,14 @@ categories defined in §Eligible Category Matching (Phase 1); and an audit diges
 that records every direct merge so a human can review the batch.
 
 The gate reports **category eligibility only**. It never treats a commit
-message, a trailer, or a label as human approval — the human-approval branch of
-`ADR-0041` Required Control 3 is a GitHub review object enforced by the trunk
-ruleset, outside this script (see §Approval Semantics).
+message, a trailer, or a label as human approval. The required
+`eligibility-gate` status check is served by two reporters: this script
+publishes the category branch of `ADR-0041` Required Control 3, and a
+separate override reporter (§Approval Semantics) publishes the
+human-approval branch under the same check name. GitHub resolves a required
+status check by the most recent run published for the head SHA, which is how
+the ADR's `(eligible AND CI) OR (human approval AND CI)` is realized as a real
+server-side OR instead of a required-check AND.
 
 ## Goals
 
@@ -99,16 +104,27 @@ ruleset, outside this script (see §Approval Semantics).
 - Type: CLI | CI status check
 - Details:
   - `scripts/eligibility-gate.sh` — exit 0 and print `eligible` iff the full PR
-    diff is inside one Phase 1 eligible category and the base ref resolves;
-    exit 1 with a diagnostic otherwise. It reads git and environment only: no
+    diff is inside one Phase 1 eligible category and the diff base supplied in
+    `ELIGIBILITY_BASE` resolves; exit 1 with a diagnostic otherwise. The caller
+    supplies `ELIGIBILITY_BASE` as an exact git ref or SHA; the script never
+    prefixes, rewrites, or guesses it (the pull_request/push wiring is defined
+    in §Approval Semantics and the PLAN). It reads git and environment only: no
     network, no GitHub API, no PR metadata.
   - `scripts/direct-merge-digest.sh` — given a sweep id and the PR numbers the
     sweep merged under this exception, re-verifies each landed range against
     git and emits the digest entries defined below; exits non-zero if any
     claim does not match git.
   - `.github/workflows/lint-docs.yml` — extended with an `eligibility-gate` job
-    that runs the gate and reports the required `eligibility-gate` status
-    check on trunk.
+    that runs the gate and reports the category branch of the required
+    `eligibility-gate` status check on trunk.
+  - `.github/workflows/eligibility-gate-override.yml` — a separate workflow
+    (so the category reporter's trigger surface is untouched) that reports the
+    human-approval branch under the same required `eligibility-gate` check
+    name: `workflow_dispatch`-only, keyed to a named PR. Its full contract —
+    trigger, inputs, server-side identity constraints, fail-closed outputs —
+    is §Approval Semantics. Both workflow files are interfaces this draft
+    defines in text only: no workflow file is modified on this branch, and
+    they land with implementation after approval.
   - `package.json` — adds `eligibility-gate` and `digest:direct-merges` script
     entry points.
   - `scripts/README.md` — a Category 1 gate entry for each new script, per
@@ -119,11 +135,18 @@ ruleset, outside this script (see §Approval Semantics).
     Criteria cases.
   - Digest output format: JSON Lines, one object per merged PR, written to
     stdout, with fields `sweep_id`, `generated_at`, `repo`, `pr`,
-    `commit_range`, `touched_paths`, `category_matched`, `actor`, `model`,
-    `session`, `rollback_ref`. The script reads git and the merged commits'
-    trailers only, so it cannot supply `work_item`, `issue_type`, or `checks`;
-    capturing those fields is a named follow-up (below), not part of this
-    plan's implementation.
+    `commit_range`, `touched_paths`, `category_matched`, `attribution`,
+    `rollback_ref`. `attribution` is a JSON array with one entry per commit of
+    `commit_range` in landed order —
+    `[ { "commit": <full sha>, "actor": …, "model": …, "session": … } ]` —
+    each entry taken from that commit's own `Agent-Attribution:` trailer.
+    Attribution is commit-keyed, never defaulted or aggregated: a
+    rebase-merged PR may legally carry different `actor`/`model`/`session`
+    values on different commits (`ADR-0025` keeps the record per-commit), and
+    singular per-PR fields would silently misrepresent such a merge. The
+    script reads git and the merged commits' trailers only, so it cannot
+    supply `work_item`, `issue_type`, or `checks`; capturing those fields is a
+    named follow-up (below), not part of this plan's implementation.
   - Digest delivery: the script prints the JSONL entries and the per-category
     count to the caller. Persisting the digest — a GitHub Actions artifact
     named `direct-merge-digest-<run_id>` with 90-day retention, and the same
@@ -137,16 +160,19 @@ ruleset, outside this script (see §Approval Semantics).
 ## Eligible Category Matching (Phase 1)
 
 `ADR-0041` assigns the exact category-matching logic to this spec. Phase 1 is
-path-based, with one line-shape condition for the README category, and is
-compiled into `scripts/eligibility-gate.sh` as a built-in table. This
-repository does not read a populated `config/gates.yml` for its own check —
+path-based, with structural conditions for the skills category and one
+line-shape condition for the README category, and is compiled into
+`scripts/eligibility-gate.sh` as a built-in table. Conditions that depend on
+the state of the tree rather than the shape of the diff consult the checkout
+at HEAD with the base refs fetched, not only the diff. This repository does
+not read a populated `config/gates.yml` for its own check —
 `FS-0024` rules that out, and this spec does not create one. A vendored copy
 running against a host repository may override the table from that host's own
 `config/gates.yml`; the override is out of scope here.
 
 | Category id | Path pattern | Additional condition |
 | --- | --- | --- |
-| `cat2-skills` | `skills/**` | None. The skill must not be CI-enforced, which the reserved-path rule enforces structurally: any `package.json` or `.github/workflows/**` in the same diff fails the gate. |
+| `cat2-skills` | `skills/{name}/**` for one or more single skill directory subtrees | All of: **(a) SKILL.md present** — each skill directory the diff touches contains a `skills/{name}/SKILL.md`, either already on the base or added by the diff (`ADR-0015` §Category 2). **(b) Catalogued** — each touched skill has its `skills/index.md` row: for an existing skill, that row must already be on the base; for a skill directory added by the diff, the diff must add the row in the same change (`ADR-0015` introduction requirements). **(c) Declared Category-2 posture** — the effective `SKILL.md` states the skill is optional, agent-invokable, and not CI-enforced, per `ADR-0015`'s Category 2 definition. **(d) Not CI-enforced at HEAD** — no path changed by the diff is referenced as a tool by `package.json`, `.github/workflows/**`, or a Category 1 entry in `scripts/README.md` in the tree at HEAD. Check (d) is deliberately tree-based, not diff-local: per `ADR-0015`'s location invariant, a helper invoked by a blocking CI check is a Category 1 governance gate regardless of its location, and a registration that already exists on the base is invisible to a diff-shaped test. Any failing condition reports the offending path or artifact and exits 1. |
 | `cat-readme-index` | `docs/specifications/README.md`, `docs/change-plans/README.md`, `docs/decisions/README.md` | Every added line must be a markdown table row (`^\| ... \|$`), and every added row must equal — id, title, and status cells, exactly — the row generated from the corresponding document's front matter. Removed rows and title-cell edits fail the gate. Any other changed line, or any removed line, in these files fails the gate. |
 
 Rules that apply to every category:
@@ -170,11 +196,65 @@ Rules that apply to every category:
   agent-writable text; `ADR-0026` (§Enforcement is by audit, not control)
   documents that nothing prevents an agent from writing one naming a human who
   said nothing.
-- The human-approval branch of `ADR-0041` Required Control 3 is a review
-  submitted by a human account, required by the trunk ruleset for every merge
-  that does not satisfy the eligible-category branch. That ruleset change ships
-  in a separate, human-reviewed PR (§Rollout / Migration); this spec defines
-  the gate's half only.
+- The human-approval branch of `ADR-0041` Required Control 3 is the other half
+  of a two-reporter arrangement; a failed category check is never flipped by
+  configuration, a ruleset edit, or the gate script, and the category reporter
+  never publishes success on the human branch. The mechanism — which this spec
+  and `ADR-0041` Required Control 3 name identically — is:
+
+  **Two reporters publish one required check name.** GitHub resolves a required
+  status check by the most recent check run published under its name for the
+  head SHA. The category reporter (the `lint-docs.yml` `eligibility-gate` job)
+  publishes `eligibility-gate` for the category branch only, and fails closed
+  on everything else. The override reporter
+  (`.github/workflows/eligibility-gate-override.yml`, §Interfaces) publishes
+  the same `eligibility-gate` name for the human-approval branch only. A
+  category-eligible, CI-green diff is approved by the first reporter; an
+  out-of-category diff that a human approved is approved by the second; the
+  ruleset ANDs either outcome with the full CI suite — which is exactly
+  `(eligible AND CI) OR (human approval AND CI)`, implemented server-side.
+
+  **Override reporter contract.** Trigger: `workflow_dispatch` only, with
+  required inputs `pr_number` and `head_sha` — every run is keyed to a named
+  PR. Dispatch requires write access (GitHub-enforced), but dispatch is
+  deliberately *not* the authority: `ADR-0018`/`ADR-0047` make performer
+  identity non-authoritative (one shared identity), so an agent is expected to
+  be able to dispatch and the job must still refuse. Before publishing
+  anything, the job re-verifies — from GitHub's server-side state via the API,
+  never from caller-supplied claims:
+
+  1. the `head_sha` input equals the PR's *current* head SHA (API-read at run
+     time), and the check run is published on that SHA and no other;
+  2. the PR carries at least one `APPROVED` review from a reviewer whose login
+     is in the Actions variable `ELIGIBILITY_GATE_HUMAN_REVIEWERS`
+     (comma-separated logins, set by the separate human-reviewed
+     ruleset/configuration change in §Rollout / Migration; a repository
+     Actions variable cannot be edited from a PR, and the allowlist is never
+     sourced from PR content or commit trailers);
+  3. that approval is not dismissed: the trunk-protection change MUST enable
+     GitHub's "dismiss stale pull request approvals when new commits are
+     pushed", so every new head commit requires a fresh human approval;
+  4. GitHub's own rule that a PR author cannot approve their own PR holds —
+     under the single shared identity the agent operates through, the
+     approval necessarily comes from a different account.
+
+  When all four hold, the job publishes a check run named `eligibility-gate`
+  with conclusion `success` on that head SHA, whose summary names the PR, the
+  head SHA, the approving reviewer, the dispatch actor, and the run URL — the
+  audit trail the digest consumes. When any condition is unmet, ambiguous, or
+  unverifiable — API failure, moved head, no allowlisted approval, dismissed
+  approval — it publishes `eligibility-gate` with conclusion `failure` on that
+  SHA: fail closed. The override never consults the category table and never
+  requires category eligibility; it is exactly the human-approval branch, and
+  it never publishes success on a SHA where the human conditions do not hold.
+
+  **Why `workflow_dispatch` and not a `pull_request_review` trigger:** a
+  review-triggered workflow exists for every review submission regardless of
+  who submitted it and still needs identical re-verification; the dispatch
+  model additionally makes every override run an explicit, input-keyed,
+  Actions-history-visible act, and keeps the category reporter's trigger
+  surface untouched.
+
 - If a trailer-based corroboration check is ever reintroduced anywhere in this
   path, it MUST follow the corroboration rule `scripts/check-status.sh`
   already implements for PLAN approval: the `Approved-By:` email must match a
@@ -198,12 +278,20 @@ Rules that apply to every category:
 - Given a sweep that merged PRs under this exception, when
   `scripts/direct-merge-digest.sh <sweep-id> <pr>...` runs, then it emits one
   JSONL entry per PR containing every field in §Interfaces including
-  `category_matched` and `rollback_ref`, every `commit_range` matches git, and
-  the script exits non-zero if any entry is missing an `Agent-Attribution:`
-  trailer or a matching category.
-- Given a gate run where the base ref does not resolve or the eligibility
-  predicate cannot be parsed, when the gate runs, then it exits 1 and the error
-  message says "fail-closed".
+  `category_matched`, `rollback_ref`, and a commit-keyed `attribution` array
+  with one entry per commit of the range, every `commit_range` matches git,
+  and the script exits non-zero if any entry is missing an
+  `Agent-Attribution:` trailer or a matching category.
+- Given a gate run where `ELIGIBILITY_BASE` is unset, empty, or does not
+  resolve, when the gate runs, then it exits 1 and the error message says
+  "fail-closed".
+- Given a malformed category-table entry — a pattern or line-shape regex that
+  does not compile, an empty or duplicate category id — when the gate runs its
+  startup validation, then it exits 1 before evaluating any diff and the error
+  message says "fail-closed". The built-in table is the gate's only runtime
+  input for the predicate; the malformed-entry fixture is a real runtime
+  injection, not implementation mutation: a test sources the gate script,
+  redefines the table, and invokes the exported validation entry point.
 
 ## Edge Cases
 
@@ -247,10 +335,15 @@ Rules that apply to every category:
   bats files, and the `scripts/README.md` entries first.
 - Configure trunk protection in a separate, human-reviewed change — the
   required `eligibility-gate` status check, the human-review requirement of
-  `ADR-0041` Required Control 3, and the Issue Type `feature` exclusion are
-  server-side branch-protection/ruleset configuration, not workflow files. This
-  plan adds the `lint-docs.yml` `eligibility-gate` job itself (§Interfaces);
-  the separate change only points trunk protection at the check it reports.
+  `ADR-0041` Required Control 3 with its two-reporter realization
+  (§Approval Semantics), the `ELIGIBILITY_GATE_HUMAN_REVIEWERS` reviewer
+  allowlist variable, GitHub's "dismiss stale pull request approvals when new
+  commits are pushed" setting, and the Issue Type `feature` exclusion are
+  server-side branch-protection/ruleset and repository configuration, not
+  workflow files. This plan adds the `lint-docs.yml` `eligibility-gate` job
+  itself (§Interfaces); the separate change only points trunk protection at
+  the check both reporters publish, and sets the reviewer allowlist the
+  override reporter re-verifies against.
 - Begin the pilot only after `ADR-0041` is accepted and the ruleset change is
   live.
 
@@ -307,7 +400,19 @@ path is:
   to the gate requires human approval.
 - Threats considered: an agent writes an `Approved-By:` trailer to claim human
   approval. Mitigation: the gate ignores trailers entirely; the human branch is
-  a ruleset-required review object the agent cannot create.
+  approved only by the override reporter's server-verified review state
+  (§Approval Semantics), not by anything an agent can write.
+- Threats considered: an agent dispatches the override reporter itself, or
+  after an agent-authored "approval". Mitigation: dispatch identity is
+  non-authoritative (`ADR-0018`/`ADR-0047`); authorization is the server-side
+  `APPROVED` review state re-read at run time, restricted to
+  `ELIGIBILITY_GATE_HUMAN_REVIEWERS`, with stale-review dismissal enforced and
+  GitHub's author-cannot-self-approve rule — any unverifiable state publishes
+  `failure`.
+- Threats considered: an override success left standing while the PR changes.
+  Mitigation: the override publishes on one specific head SHA that must still
+  match the PR's current head at run time; any new commit is a new SHA with a
+  dismissed approval, so the required check fails closed until re-approved.
 - Mitigations: gate script is read-only at runtime; ruleset requires the gate
   status check; halt is controlled by a server-side variable.
 
