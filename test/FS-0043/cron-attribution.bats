@@ -171,6 +171,23 @@ $(cron_trailer autonomous)" "epoch.txt"
   ! echo "$output" | grep -qF "boundary: 1790985600"
 }
 
+@test "out-of-range epoch boundary fails closed instead of emitting the raw value" {
+  local repo="$BATS_TEST_TMPDIR/out-of-range-boundary"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: autonomous marker
+
+$(cron_trailer autonomous)" "epoch.txt"
+
+  # 999999999999999999 is all-digit but beyond what `date` can represent:
+  # SC-5 requires a loud failure and SC-8 forbids the raw numeric in the
+  # digest suffix (PR #254 round B).
+  run_lint "$repo" 999999999999999999
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "invalid CRON_ATTRIBUTION_BOUNDARY"
+  ! echo "$output" | grep -qF "boundary: 999999999999999999"
+}
+
 @test "interactive agent behavior is unchanged" {
   local repo="$BATS_TEST_TMPDIR/interactive"
   build_repo "$repo"

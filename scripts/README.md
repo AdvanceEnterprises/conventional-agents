@@ -600,14 +600,13 @@ repository set:
    with no trailer or one Git's trailer parser cannot reach; the unreadable-
    timestamp bucket is separate because the boundary could not be evaluated.
    `marker-ok` means the terminal marker was present, not that the rest of the
-   trailer passed format validation: a structurally malformed trailer can still
-   be reported by its per-commit `BAD` line and the aggregate failure count, and
-   it is counted as missing when its post-boundary marker check fails unless its
-   exact SHA is explicitly exempted. The digest alone is
-   therefore not a complete failure count. Consumers should anchor negative
-   assertions on the per-commit `BAD`/`INFO` lines rather than bare tokens: the
-   digest line embeds the literals `mode=autonomous`, `grandfathered`, and
-   `unreadable timestamp`.
+   trailer passed format validation. Structural failures remain reported by
+   their per-commit `BAD` lines and the aggregate failure count; a malformed
+   trailer is also counted as missing when its post-boundary marker check fails,
+   unless its exact SHA is explicitly exempted. The digest is therefore not a
+   complete failure count. Consumers should anchor negative assertions on the
+   per-commit `BAD`/`INFO` lines rather than bare tokens: the digest line embeds
+   the literals `mode=autonomous`, `grandfathered`, and `unreadable timestamp`.
 2. **README index consistency** — every governed doc under `docs/decisions/`,
    `docs/specifications/`, and `docs/change-plans/` appears in its
    `README.md` index.

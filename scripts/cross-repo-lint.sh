@@ -249,6 +249,12 @@ if printf '%s\n' "$CRON_ATTRIBUTION_BOUNDARY" | grep -qE '^[0-9]+$'; then
   _iso="$(_epoch_to_iso "$CRON_ATTRIBUTION_BOUNDARY")"
   if printf '%s\n' "$_iso" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
     CRON_BOUNDARY_DISPLAY="$_iso"
+  else
+    # SC-5: an all-digit value `date` cannot represent (e.g. a number past
+    # the range of `date -d @N`) must fail loudly here, before any audit
+    # output; SC-8 forbids emitting the raw numeric in the digest suffix.
+    echo "ERROR: invalid CRON_ATTRIBUTION_BOUNDARY '$CRON_ATTRIBUTION_BOUNDARY' — epoch value is not a representable date (out of range)" >&2
+    exit 1
   fi
 fi
 
