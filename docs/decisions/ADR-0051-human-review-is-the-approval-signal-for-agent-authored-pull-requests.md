@@ -4,10 +4,10 @@ id: ADR-0051
 status: proposed
 decision_scope: system
 reversible: unknown
-related_specs: []
+related_specs: [FS-0046]
 superseded_by: null
 created: 2026-11-12
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 <!--
 PARSING_HINTS:
@@ -309,12 +309,16 @@ review satisfiable.
   requiring `state=APPROVED`, `user.login` in the configured human GitHub login
   set, a reviewer distinct from the PR author in multi-login mode, and
   `commit_id` equal to the final pre-merge PR head. The qualifying approval is
-  the effective review state: the list endpoint returns reviews
-  chronologically, so the qualifying `APPROVED` review must be the latest
-  submitted review on the final head. An approval superseded by a later
-  `CHANGES_REQUESTED` on the same head — or by any other unresolved blocking
-  review from any reviewer — is no longer the effective state and does not
-  qualify. The approval must not be dismissed, and no later push may leave the
+  the effective review state, **scoped per reviewer**: the list endpoint returns
+  reviews chronologically, so the latest review submitted on the final head by
+  the approving human must be `APPROVED` — a later comment-only review, or a
+  later `APPROVED` review from any other reviewer, does not withdraw it. An
+  approval superseded by a later `CHANGES_REQUESTED` from any reviewer on the
+  same head — or by any other unresolved blocking review from any reviewer — is
+  no longer the effective state and does not qualify; a blocking review is
+  resolved only by that reviewer's later `APPROVED` review on the same head or
+  by an explicit dismissal of that review. The approval must not be dismissed, and
+  no later push may leave the
   final head without a qualifying approval; approval is re-established only by
   a fresh `APPROVED` review submitted on the current head. In shared-login
   mode, the review is identity-unverifiable rather than human evidence.
@@ -406,6 +410,11 @@ Three consequences follow, and each is a constraint on the implementation:
 - Acceptance coverage for a different reviewer requesting changes: a blocking
   review submitted by a reviewer other than the approving human also supersedes
   the earlier approval, and the aggregate verdict does not pass on it.
+- Acceptance coverage for review-state scoping per reviewer: a later
+  comment-only review on the final head (including a bot's non-blocking
+  review), and a later `APPROVED` review from a reviewer other than the
+  approving human, do NOT disqualify the qualifying approval — the detector
+  scopes the effective-state test to the approving reviewer's latest review.
 - A merged pull request with only human commits is reported as policy
   satisfaction, while the GitHub protection result and any bypass are reported
   separately rather than as self-approval.
@@ -460,8 +469,22 @@ Three consequences follow, and each is a constraint on the implementation:
   contexts with `required_approving_review_count: 1` and
   `require_code_owner_reviews: true` — so that premise needs revisiting in
   `ADR-0041` independently of which resolution is chosen.
+- **The collision with the draft `FS-0046` / `PLAN-0052` trunk-governance
+  package — named here, and unresolved between the two while both are
+  proposals.** `FS-0046` (draft; implemented by draft `PLAN-0052`) specifies a
+  trunk protection ruleset that requires a pull request and one approving
+  review **with no bypass actors**. In this single-human instance that ruleset
+  is unsatisfiable for every pull request the sole human authors, while this ADR
+  treats a human-authored pull request as policy-vacuous and assumes a recorded
+  platform bypass exists for the rare agent-authored one. An implementer holding
+  both documents receives contradictory instructions for the same gate. As with
+  `ADR-0041`: either `FS-0046` is amended to a bypass-for-humans shape that the
+  detector then reports separately, or it is rejected/superseded in favor of this
+  ADR's shape — and neither proposal should reach `accepted` while the interaction
+  is unresolved. The detector's bypass-reporting obligation applies to whichever
+  shape wins.
 
-## References
+## Links
 
 - `ADR-0026` — approval is a recorded act (the definition of approval; unchanged).
 - `ADR-0030` — decision records versus current-state documents (rule placement,
