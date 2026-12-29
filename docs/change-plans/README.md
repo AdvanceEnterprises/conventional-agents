@@ -86,3 +86,4 @@ Rows are ordered ascending by numeric ID; gaps from skipped numbers are allowed 
 | PLAN-0057 | Migrate, merge, and reconcile the template mesh | ADR-0046 | draft |
 | PLAN-0058 | Implement FS-0051 engine pilot | FS-0051 | draft |
 | PLAN-0059 | Implement FS-0052 Hermes Agent runtime binding | FS-0052 | draft |
+| PLAN-0062 | Implement FS-0055 re-approval diagnostics for amended PLANs | FS-0055 | implemented |
