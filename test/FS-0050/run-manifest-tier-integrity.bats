@@ -3,13 +3,17 @@
 # (supersedes ADR-0045).
 #
 # Mirrors the FS-0050 bats style. Detects:
-#   (a) a proposal-class document entering an accepted status outside a
-#       batch-acceptance commit that names it and records an approver;
+#   (a) a proposal-class document entering an acceptance status (`approved`
+#       for FS/PLAN documents, `accepted` for ADRs) outside a batch-acceptance
+#       commit that names it and records an approver other than the author;
+#       a transition into `implemented` is normal completion and passes;
 #   (b) batch-acceptance commits that overreach into forbidden paths.
 #
 # SC-a* exercise rule (a)'s transition semantics (drafting is legitimate;
-# promotion is not), SC-b* rule (b)'s delegation, SC-r* range handling, and
-# SC-m* the merge-commit / root-commit enumeration.
+# promotion into an acceptance status is not; a transition into `implemented`
+# is the documented normal completion path and passes), SC-b* rule (b)'s
+# delegation, SC-r* range handling, and SC-m* the merge-commit / root-commit
+# enumeration.
 
 SCRIPT="$BATS_TEST_DIRNAME/../../scripts/check-run-manifest.sh"
 
@@ -439,8 +443,77 @@ EOF
   run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
 
   [ "$status" -eq 1 ]
-  echo "$output" | grep -qF "names its own author/committer as Approved-By"
+  echo "$output" | grep -qF "names its own author as Approved-By"
   echo "$output" | grep -qF "fixture@example.test"
+}
+
+@test "documented approved->in-progress->implemented completion passes (SC-a15)" {
+  # workflows/document-lifecycle.md: the first implementation commit sets the
+  # FS and the PLAN in-progress; the completing PR sets both implemented. None
+  # of those commits carries an approval trailer — ordinary completion is not
+  # a batch acceptance, so the range must exit 0 (round-B predicate fix).
+  local repo="$BATS_TEST_TMPDIR/sc-a15"
+  new_repo "$repo"; seed_docs "$repo"
+  set_status "$repo" "docs/specifications/FS-0001-approved.md" in-progress "docs: FS-0001 in-progress (execution start)"
+  set_status "$repo" "docs/change-plans/PLAN-0001-approved.md" in-progress "docs: PLAN-0001 in-progress (execution start)"
+  set_status "$repo" "docs/specifications/FS-0001-approved.md" implemented "docs: FS-0001 implemented (completing PR)"
+  set_status "$repo" "docs/change-plans/PLAN-0001-approved.md" implemented "docs: PLAN-0001 implemented (completing PR)"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" "HEAD~4..HEAD"
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "a single-PR implemented completion without a trailer passes (SC-a16)" {
+  # Single-PR implementations set the status directly approved -> implemented
+  # in the completing PR (workflows/document-lifecycle.md). Still not an
+  # acceptance.
+  local repo="$BATS_TEST_TMPDIR/sc-a16"
+  new_repo "$repo"; seed_docs "$repo"
+  set_status "$repo" "docs/specifications/FS-0001-approved.md" implemented "docs: FS-0001 implemented (single PR)"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "an Approved-By naming only a distinct committer is not a self-approval (SC-a17)" {
+  # ADR-0026: "the Approved-By: trailer names a human who is not the commit's
+  # author." The constraint is author <> approver; a distinct committer
+  # identity does not make the record malformed. The commit below is authored
+  # by fixture@example.test, committed by committer@example.test, and names
+  # the committer.
+  local repo="$BATS_TEST_TMPDIR/sc-a17"
+  new_repo "$repo"; seed_docs "$repo"
+  printf 'recorded by the committer identity\n' >> "$repo/docs/specifications/FS-0001-approved.md"
+  git -C "$repo" add docs/specifications/FS-0001-approved.md
+  env GIT_COMMITTER_NAME=Committer GIT_COMMITTER_EMAIL=committer@example.test \
+    git -C "$repo" commit -q \
+    --author="Fixture <fixture@example.test>" \
+    -m "docs: FS-0001 body edit" \
+    -m "Approved-By: Committer <committer@example.test>"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "a case-insensitive author match in Approved-By is reported (SC-a18)" {
+  local repo="$BATS_TEST_TMPDIR/sc-a18"
+  new_repo "$repo"; seed_docs "$repo"
+  # The fixture author identity is "Fixture <fixture@example.test>". The
+  # trailer's email differs only by case, which must not defeat the
+  # author-<>-approver comparison.
+  set_status "$repo" "docs/specifications/FS-0002-draft.md" approved \
+    "$(printf 'docs: record acceptance of FS-0002\n\nApproved-Artifacts: FS-0002\nApproved-By: Fixture <FIXTURE@EXAMPLE.TEST>')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 1 ]
+  echo "$output" | grep -qF "names its own author as Approved-By"
 }
 
 @test "shallow history fails closed with rc=2 (SC-f1)" {

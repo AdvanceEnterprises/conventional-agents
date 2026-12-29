@@ -6,13 +6,20 @@
 # violations in detection-only posture:
 #
 #   (a) A proposal-class document (docs/specifications/, docs/change-plans/,
-#       docs/decisions/) ENTERS AN ACCEPTED STATUS outside a batch-acceptance
-#       commit that covers it — i.e. an Approved-Artifacts: trailer naming that
-#       artifact AND an Approved-By: trailer recording the approver (ADR-0026).
-#       The rule is a status-transition rule, not a touch rule: ADR-0045 steps
-#       5-6 require the drafting, review-fix, and index-alignment commits that
-#       precede acceptance, and those legitimately change a proposal-class
-#       document while it is still draft/proposed.
+#       docs/decisions/) ENTERING AN ACCEPTANCE STATUS — `approved` for FS/PLAN
+#       documents, `accepted` for ADRs — outside a batch-acceptance commit that
+#       covers it — i.e. an Approved-Artifacts: trailer naming that artifact
+#       AND an Approved-By: trailer recording an approver who is not the commit
+#       author (ADR-0026). The rule is a status-transition rule, not a touch
+#       rule: ADR-0045 steps 5-6 require the drafting, review-fix, and
+#       index-alignment commits that precede acceptance, and those legitimately
+#       change a proposal-class document while it is still draft/proposed.
+#       A transition INTO `implemented` is deliberately not a finding: the
+#       documented lifecycle (workflows/document-lifecycle.md, "Implemented is
+#       set in the completing PR") defines approved -> in-progress ->
+#       implemented as the normal completion path an agent takes with no
+#       approval trailer, so ordinary implementation completion is never
+#       reported as an unapproved acceptance.
 #   (b) A batch-acceptance commit (one carrying an Approved-Artifacts: trailer)
 #       overreaches into forbidden paths outside the proposal-class set.
 #
@@ -85,8 +92,11 @@ Usage: check-run-manifest.sh [<rev-range>|<commit-ish>] [--help]
 Inspect a commit range (or a single commit) for ADR-0049 tier-integrity
 violations:
 
-  - a proposal-class document entering an accepted status outside a covering
-    batch-acceptance commit (Approved-Artifacts: naming it plus Approved-By:);
+  - a proposal-class document entering an acceptance status (`approved` for
+    FS/PLAN documents, `accepted` for ADRs) outside a covering batch-acceptance
+    commit (Approved-Artifacts: naming it plus Approved-By:). A transition into
+    `implemented` is normal lifecycle completion, not an acceptance, and is
+    never reported;
   - an Approved-Artifacts: trailer with no Approved-By:;
   - batch-acceptance commits that touch forbidden paths.
 
@@ -151,9 +161,17 @@ status_at() {
   printf '%s' "$raw" | tr -d '[:space:]"'
 }
 
-is_accepted_status() {
+# Acceptance-class statuses for rule (a). A transition into `approved` (FS/PLAN)
+# or `accepted` (ADR) is a proposal acceptance and requires a covering batch
+# acceptance (ADR-0049 / ADR-0026). A transition into `implemented` is NOT an
+# acceptance: the documented lifecycle (approved -> in-progress -> implemented,
+# workflows/document-lifecycle.md "Implemented is set in the completing PR") has
+# the implementing agent set it in the completing PR with no approval trailer,
+# so it is never reported by rule (a) — a commit that only completes an
+# implementation, with no Approved-Artifacts: trailer, exits 0.
+is_acceptance_status() {
   case "${1:-}" in
-    accepted|approved|implemented) return 0 ;;
+    accepted|approved) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -224,18 +242,20 @@ while IFS= read -r commit; do
     status=1
   fi
 
-  # ADR-0026: a commit that names its own author or committer as the approver
-  # is malformed — the actor the trailer exists to constrain approves itself.
+  # ADR-0026: a commit whose Approved-By: names its own author is malformed —
+  # "the Approved-By: trailer names a human who is not the commit's author"
+  # (ADR-0026). The comparison is over the AUTHOR email only, lower-cased
+  # (the recorded-act lookup in check-status.sh compares on the lower-cased
+  # email); a distinct committer identity does not make the author an approver.
   if has_value "$APPROVED_BY"; then
     approver_email="$(printf '%s' "$APPROVED_BY" | tr ',' '\n' | head -n 1)"
     if printf '%s' "$approver_email" | grep -q '<'; then
       approver_email="$(printf '%s' "$approver_email" | sed 's/.*<//; s/>.*//')"
     fi
-    approver_email="$(printf '%s' "$approver_email" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    author_email="$(git log -1 --format=%ae "$commit" 2>/dev/null)"
-    committer_email="$(git log -1 --format=%ce "$commit" 2>/dev/null)"
-    if [ -n "$approver_email" ] && { [ "$approver_email" = "$author_email" ] || [ "$approver_email" = "$committer_email" ]; }; then
-      echo "ERROR: commit $commit names its own author/committer as Approved-By: '$approver_email' (ADR-0026: approval is a recorded act by another author)." >&2
+    approver_email="$(printf '%s' "$approver_email" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')"
+    author_email="$(git log -1 --format=%ae "$commit" 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+    if [ -n "$approver_email" ] && [ "$approver_email" = "$author_email" ]; then
+      echo "ERROR: commit $commit names its own author as Approved-By: '$approver_email' (ADR-0026: approval is a recorded act by another author)." >&2
       status=1
     fi
   fi
@@ -255,19 +275,21 @@ while IFS= read -r commit; do
     fi
   fi
 
-  # (a) a proposal-class document must not enter an accepted status outside a
-  # batch acceptance that names it. Drafting / review-fix / index commits change
-  # the document while it is still draft: not a transition, not a finding.
+  # (a) a proposal-class document must not enter an acceptance status
+  # (`approved` for FS/PLAN, `accepted` for ADRs) outside a batch acceptance
+  # that names it. Drafting / review-fix / index commits change the document
+  # while it is still draft: not a transition, not a finding. Transitions into
+  # `implemented` are normal lifecycle completion and are not findings either.
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     is_proposal_class "$path" || continue
 
     new_status="$(status_at "$commit" "$path")"
-    is_accepted_status "$new_status" || continue
+    is_acceptance_status "$new_status" || continue
 
     promoted=1
     for parent in $(parents_of "$commit"); do
-      if is_accepted_status "$(status_at "$parent" "$path")"; then
+      if is_acceptance_status "$(status_at "$parent" "$path")"; then
         promoted=0
         break
       fi

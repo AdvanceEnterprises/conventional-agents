@@ -7,6 +7,8 @@ owner: ajoeofalltrades
 test_required: true
 interfaces:
   - "scripts/check-run-batch.sh"
+  - "scripts/check-run-manifest.sh"
+  - "scripts/artifact-id-lib.sh"
   - "test/FS-0050/**"
   - "package.json"
   - ".github/workflows/lint-docs.yml"
@@ -44,6 +46,22 @@ block a merge. Proposal-class locations are `docs/specifications/`,
 every other path — including `scripts/`, `test/`, `.github/`, `package.json`,
 `integrations/`, `templates/`, `workflows/`, and `guidelines/` — is forbidden in
 a batch-acceptance diff.
+
+The same feature also specifies the run-manifest detector
+(`scripts/check-run-manifest.sh`), which iterates a commit range (e.g. a PR
+range) and detects two ADR-0049 violations: (a) a proposal-class document
+entering an **acceptance status** — `approved` for FS/PLAN documents, `accepted`
+for ADRs — outside a batch-acceptance commit covering it (an
+`Approved-Artifacts:` trailer naming the artifact plus an `Approved-By:`
+trailer recording an approver who is not the commit's author, per ADR-0026), and
+(b) batch-acceptance commits overreaching into forbidden paths (delegated to
+`scripts/check-run-batch.sh`). A transition into `implemented` is deliberately
+outside predicate (a): the documented lifecycle
+(`workflows/document-lifecycle.md`, "Implemented is set in the completing PR")
+makes `approved -> in-progress -> implemented` — or direct `approved ->
+implemented` for single-PR implementations — the normal completion path an agent
+takes with no approval trailer, so ordinary implementation completion is never
+reported as an unapproved batch acceptance.
 
 ## Goals
 
@@ -83,6 +101,14 @@ a batch-acceptance diff.
 - Details: `bash scripts/check-run-batch.sh <commit-ish>` — validates one commit
   carrying an `Approved-Artifacts:` trailer. In CI it is wired to run over a
   pull-request commit range and report every offending batch-acceptance commit.
+- Details: `bash scripts/check-run-manifest.sh [<rev-range>|<commit-ish>]` —
+  iterates a commit range (or a single commit) and reports every rule-(a)
+  acceptance-promotion and rule-(b) overreach finding. Exit codes: 0 clean,
+  1 findings, 2 invalid input or unavailable history (a shallow or incomplete
+  clone fails closed rather than reporting clean).
+- Shared: `scripts/artifact-id-lib.sh` — FS-/PLAN-/ADR- artifact-ID and
+  filename resolution used by both detectors, so both accept the same legal
+  filename shapes (`ID-slug.md` and bare `ID.md`).
 
 ## Success Criteria
 
@@ -102,6 +128,24 @@ a batch-acceptance diff.
 - Given a commit that carries no `Approved-Artifacts:` trailer, when the check
   runs, then it exits 0 and does not report (only batch-acceptance commits are in
   scope).
+- Given a commit that promotes a proposal-class document into an acceptance
+  status — `approved` for FS/PLAN documents, `accepted` for ADRs — with no
+  covering batch acceptance (no `Approved-Artifacts:` trailer naming it, or an
+  `Approved-By:` naming the commit's own author), when
+  `check-run-manifest.sh` runs over it, then it reports the promotion and exits
+  non-zero.
+- Given commits that follow the documented completion path — an implementation
+  commit setting the FS and its PLAN `in-progress`, then the completing PR
+  setting both `implemented` (or a single PR setting both directly from
+  `approved` to `implemented`), none carrying an approval trailer — when
+  `check-run-manifest.sh` runs over that range, then it exits 0 with no
+  findings: ordinary lifecycle completion
+  (`workflows/document-lifecycle.md`) is not batch acceptance.
+- Given a commit whose `Approved-By:` email matches the commit's author email
+  case-insensitively, when `check-run-manifest.sh` runs, then it reports the
+  malformed self-approval and exits non-zero; an `Approved-By:` naming only a
+  distinct committer identity is not a self-approval (ADR-0026 constrains the
+  author).
 
 ## Edge Cases
 
@@ -113,6 +157,17 @@ a batch-acceptance diff.
   resolves artifact IDs against the checked-out tree only.
 - `test/` files are not proposal-class: a batch-acceptance commit that also
   adds or changes a test file is an overreach and is reported.
+- A transition into `implemented` is never a rule-(a) finding: setting
+  `implemented` in the completing PR is the documented lifecycle's normal
+  completion act (`workflows/document-lifecycle.md`), not a proposal
+  acceptance. The predicate covers only acceptance-class statuses
+  (`approved`, `accepted`); guarding against implementing a `draft` spec
+  remains the status gate's concern, not this detector's.
+- The rule-(a) self-approval comparison normalizes both emails to lower case
+  and compares them to the commit's AUTHOR email only (ADR-0026: "the
+  `Approved-By:` trailer names a human who is not the commit's author"); a
+  difference in committer identity does not make a recorded approval
+  malformed.
 
 ## Out of Scope
 

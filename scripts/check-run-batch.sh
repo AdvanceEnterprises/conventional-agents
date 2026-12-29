@@ -31,7 +31,7 @@
 # reserved-path approval gate (ADR-0027 / ADR-0012 concerns). It does NOT
 # re-validate the ADR-0026 approval shape (including the self-approval
 # comparison — see check-run-manifest.sh, which runs this check per batch
-# commit and reports an Approved-By: naming the commit's own author/committer).
+# commit and reports an Approved-By: naming the commit's own author).
 #
 # Read-only; never fetches or edits. Bash 3.2 compatible — no associative arrays.
 set -euo pipefail
