@@ -13,17 +13,20 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Added
 
-#### In-cycle re-review trace convention (FS-0057 / PLAN-0061, approved)
+#### In-cycle re-review trace convention (FS-0057 / PLAN-0061)
 
 - **Adds the `in-cycle-re-review` skill** and its `skills/index.md`
   registration. When a reviewer re-verifies a changed PR head, it posts one
   trace line naming the model, the 40-character head SHA, the round number and
   the verdict, so a maintainer triaging a revised PR can see that
   re-verification happened, on which commit, without breaking the once-per-PR
-  reviewer dedupe contract. The reviewer-role subsection in
-  `guidelines/ROLE_CONTRACT.md`, the mode subsection in
-  `workflows/session-modes.md`, and the parser tests land in a separate change.
-  Approved by recorded human approval; provisional until this PR merges.
+  reviewer dedupe contract. The parser tests for that trace format
+  (`test/FS-0057/in-cycle-re-review-trace.bats`) ship in this change; only the
+  reviewer-role subsection in `guidelines/ROLE_CONTRACT.md` and the mode
+  subsection in `workflows/session-modes.md` land in a separate change.
+  FS-0057 is approved by recorded human approval, provisional until this PR
+  merges; PLAN-0061 accompanies it as a draft implementation plan pending
+  re-approval.
 
 #### FS-0043: Recorded exemptions reconcile landed, non-conforming cron commits
 

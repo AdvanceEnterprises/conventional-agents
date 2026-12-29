@@ -14,7 +14,8 @@ license: MIT
   the delivery plan and its staged follow-up change
 - `guidelines/ROLE_CONTRACT.md` — Role 4: Reviewer (`ROLE_CONTRACT.md:311-348`)
 - `docs/decisions/ADR-0036-attribution-vocabulary-canon-and-history-integrity.md` —
-  the vocabulary that fixes the model token form
+  the vocabulary canon behind the model token form (`status: proposed` —
+  binding upon acceptance)
 - `test/FS-0057/in-cycle-re-review-trace.bats` — the parser test surface for
   the published regex
 
@@ -57,12 +58,15 @@ Post a single PR comment line per model per changed head:
 ### ollama-cloud/deepseek-v4.1-flash delta re-review on 3f9c1a2b4d5e6f708192a3b4c5d6e7f8091a2b3c round 2: pass - no new findings
 ```
 
-The model slot MUST carry the canonical provider-qualified token from ADR-0036
-— `provider/vendor/model[:variant]`, as in the `model=` field of an
+The model slot carries the canonical provider-qualified token —
+`provider/vendor/model[:variant]`, as in the `model=` field of an
 `Agent-Attribution:` trailer (e.g. `ollama-cloud/deepseek-v4.1-flash`). A bare
 display name (`deepseek-v4.1-flash`) is **not** canonical here: a trace feed
 that accumulates display names would fork the attribution vocabulary away from
-the trailers the canon governs.
+the trailers the canon governs. ADR-0036 is `status: proposed` — binding upon
+acceptance; the token form is applied now so the trace feed composes with the
+canon as written, and the normative dependency matures with the ADR's own
+acceptance rather than ahead of it.
 
 The line MUST contain, in this order:
 
@@ -71,7 +75,8 @@ The line MUST contain, in this order:
 - The literal word `on` followed by the full 40-character commit SHA of the head
   that was re-reviewed. Abbreviated SHAs are rejected by the parser.
 - The literal word `round` followed by the decimal round number for this model on
-  this PR.
+  this PR — a positive integer. `round 0` is not a valid round: the parser
+  rejects it, and the suite covers that rejection.
 - A colon.
 - A verdict of `pass`, `warn`, `fail`, or `skipped`.
 - An optional ASCII hyphen-minus (`-`) and one-line rationale. A typographic em
@@ -80,7 +85,7 @@ The line MUST contain, in this order:
 The exact regex used by the tick digest parser is:
 
 ```text
-^### (.+?) delta re-review on ([0-9a-f]{40}) round ([0-9]+): (pass|warn|fail|skipped)( - (.*))?$
+^### (.+?) delta re-review on ([0-9a-f]{40}) round ([1-9][0-9]*): (pass|warn|fail|skipped)( - (.*))?$
 ```
 
 Capture groups, in order: 1 = model, 2 = commit SHA, 3 = round number,
@@ -144,7 +149,10 @@ Before posting a trace comment, confirm every item:
 - [ ] The round number follows "Round numbering" below: round 2 for the first trace, incrementing per model per PR.
 - [ ] The separator before the rationale is exactly ` - ` (ASCII hyphen-minus, single ASCII spaces).
 - [ ] The whole trace is one line: `###` at the start of the line, nothing after the rationale.
-- [ ] No existing trace comment on this PR already covers this model + SHA + round; if one does, post nothing.
+- [ ] No existing trace comment on this PR already covers this model + SHA, in
+      any round; if one does, post nothing. Round does not participate in the
+      dedupe key: a same-head trace with a newly derived round is still a
+      duplicate (FS-0057 SC-3).
 
 ## Round numbering
 
@@ -165,8 +173,10 @@ The round number is per model and per PR:
 3. If they differ, run the delta review.
 4. Derive the round number per "Round numbering" above.
 5. Post the trace comment using the format above.
-6. If a trace for the same model, the same SHA, and the same round already exists,
-   skip posting.
+6. If a trace for the same model and the same SHA already exists — in any
+   round — skip posting. The dedupe key is model + SHA regardless of round
+   (FS-0057 SC-3): a same-head trace with a newly derived round would be an
+   additional trace for the same model and head, which SC-3 forbids.
 
 ## Common pitfalls
 
@@ -179,6 +189,7 @@ The round number is per model and per PR:
 | Re-posting a trace for an unchanged head | Breaks the once-per-head dedupe contract (FS-0057 SC-3) |
 | Multi-line trace or heading not at line start | The `###` anchor fails; the line is unparseable |
 | Non-ASCII whitespace before the hyphen | Drifts from the literal ` - ` separator; unparseable under `LC_ALL=C` |
+| `round 0` (or any non-positive round) | Rejected by the parser; the round slot is a positive integer (`[1-9][0-9]*`), so a trace must name round 1 (full review) or the delta round it derives |
 
 ## Failure modes
 
@@ -193,10 +204,16 @@ The round number is per model and per PR:
 
 ## Attribution
 
-The trace comment is attributed to the reviewing model. If the comment is posted
-by an implementer session on behalf of the reviewer, the implementing commit
-must carry an `Agent-Attribution:` trailer naming the reviewer model and the
-review round.
+The trace comment is attributed to the reviewing model by the trace line
+itself: the model token and the round number in the heading carry the reviewer
+identity and the round. If the comment is posted by an implementer session on
+behalf of the reviewer, the implementing commit carries its own ordinary
+`Agent-Attribution:` trailer describing that posting session — `actor`,
+`model`, `role`, `session`, and the optional `mode` field, the fields the
+repository's durable trailer grammar permits
+(`test/FS-0017/commit-attribution.bats`). It therefore names the posting
+session, not the reviewing model or a review round; re-derive both from the
+trace line when reconstructing provenance.
 
 ## Related conventions
 
@@ -211,5 +228,7 @@ review round.
   this PR's change). Both follow-up edits are therefore authorized; they land
   in PLAN-0061's follow-up change rather than alongside the skill. Re-check
   this sentence whenever a status transition lands after the skill is drafted.
-- `ADR-0036` — the `model=` vocabulary; binds the provider-qualified token
-  required in the model slot above.
+- `ADR-0036` — the `model=` vocabulary. It is `status: proposed` — binding upon
+  acceptance; until it is accepted, the provider-qualified token in the model
+  slot above is this skill's requirement, shaped to match the canon so no
+  migration is owed if the canonical form is confirmed.

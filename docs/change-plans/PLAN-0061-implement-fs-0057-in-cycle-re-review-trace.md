@@ -3,8 +3,7 @@
 type: change-plan
 role: implementer
 language: n/a
-status: approved
-approved_by: "Joey Clark <administrator@ajoeofalltrades.dev>"
+status: draft
 related_specs:
   - FS-0057
 related_adrs:
@@ -22,8 +21,9 @@ touches:
   - docs/specifications/README.md
   - docs/change-plans/README.md
   - CHANGELOG.md
+  - test/FS-0057/in-cycle-re-review-trace.bats
 created: 2026-10-27
-updated: 2026-11-12
+updated: 2026-12-29
 
 ---
 
@@ -50,10 +50,18 @@ under-declared plan fails later and louder.
 * Related ADR ID(s): ADR-0018, ADR-0022, ADR-0029, ADR-0036, ADR-0050
 * Issue / PR Reference: #220
 
-Human approval of FS-0057 and PLAN-0061 is recorded by Joey Clark in the
-approval commit carrying `Approved-By:` and `Approved-Artifacts:` trailers, per
-ADR-0026. The approved status is provisional while this PR is unmerged; it
+Human approval of FS-0057 was recorded by Joey Clark in the approval commit
+carrying the `Approved-By:` / `Approved-Artifacts:` trailers (commit
+d377ceed86a2c9ee0b74ef515e00cc56985633be, per ADR-0026). FS-0057 remains
+`approved`; that approval is provisional while this PR is unmerged and
 authorizes implementation only on this branch.
+
+This plan was approved by that same record, but the round-B review amendment
+that corrects its `touches:` scope (below) voids the recorded approval under
+rule 6a of `scripts/check-status.sh` (ADR-0026, ADR-0050). Per that rule's
+recovery path, the plan returns to `status: draft` pending re-approval, and the
+approver re-records it by re-carrying the trailers on a later commit that
+touches this plan.
 
 ## 2. Scope of Change
 
@@ -66,24 +74,25 @@ authorizes implementation only on this branch.
   consensus modes describing the trace-posting step.
 * Create `skills/in-cycle-re-review/SKILL.md` containing the exact comment
   template and once-per-head dedupe rule.
+* Define the parser test surface `test/FS-0057/in-cycle-re-review-trace.bats`
+  that runs the skill's published regex through a byte-mode POSIX engine and
+  covers its rejection cases.
 * Register the new skill in `skills/index.md`.
 * Update `CHANGELOG.md` with a consumer-framed entry because the change touches
   exported surface (`guidelines/`, `workflows/`, `skills/`).
 
-**Delivery is staged.** FS-0057 and this plan are approved in this change by a
-recorded human approval (ADR-0026); the approval is provisional until the PR
-merges. This PR carries FS-0057, this plan, `skills/in-cycle-re-review/SKILL.md`,
-the `skills/index.md` registration, both index rows, and the `CHANGELOG.md`
-entry.
+**Delivery is staged.** FS-0057 is approved in this change by a recorded human
+approval (ADR-0026); the approval is provisional until the PR merges. This PR
+carries FS-0057, this plan, `skills/in-cycle-re-review/SKILL.md`, the
+`skills/index.md` registration, both index rows, the parser test
+`test/FS-0057/in-cycle-re-review-trace.bats`, and the `CHANGELOG.md` entry.
 
-The remaining implementation items land in a follow-up change after approval:
+The remaining implementation items land in a follow-up change after merge:
 
 * `guidelines/ROLE_CONTRACT.md` and `workflows/session-modes.md` implement the
   spec's declared `interfaces:` in the reviewer and mode documentation. They
   are deferred to keep this change's diff reviewable, not because approval is
   outstanding.
-* `test/FS-0057/in-cycle-re-review-trace.bats` is the parser test surface and
-  ships with the follow-up change that consumes it.
 
 `CHANGELOG.md` is **not** deferred: rule 7 (`scripts/check-status.sh:1005-1074`)
 requires a consumer-framed entry naming FS-0057 at the moment the spec reaches
@@ -111,10 +120,9 @@ specs. The `touches:` set above is this PR's actual file set.
   * `test_sc_3__dedupe_once_per_head_per_model`
   * `test_sc_4__parseable_format`
 
-The test file is defined here but deliberately not created in this PR: it is
-absent from this plan's `touches:`, so adding it now would under-declare the
-change against its own scope declaration. It lands with the follow-up
-implementation change that consumes it.
+The parser test `test/FS-0057/in-cycle-re-review-trace.bats` is part of this PR
+(declared in `touches:` above): it runs the published regex from the skill
+through `LC_ALL=C grep -E` and ships with this change, not with the follow-up.
 
 ## 4. Files to Be Modified
 
@@ -123,6 +131,7 @@ Only list files that will be changed.
 In this PR:
 
 * `skills/in-cycle-re-review/SKILL.md`
+* `test/FS-0057/in-cycle-re-review-trace.bats`
 * `skills/index.md`
 * `docs/specifications/README.md` — FS-0057 index row
 * `docs/change-plans/README.md` — PLAN-0061 index row
@@ -139,13 +148,14 @@ in §2):
 
 * `guidelines/ROLE_CONTRACT.md`
 * `workflows/session-modes.md`
-* `test/FS-0057/in-cycle-re-review-trace.bats`
 
 ## 5. Implementation Steps (High-Level)
 
 Describe concrete steps without code.
 
-At approval (this PR):
+Implementation (this PR) and the re-approval transition (after the round-B
+amendment re-opened the plan, so step 4 is a fresh approval transition, not a
+re-carriage of the prior one):
 
 1. Draft the exact trace-comment template and once-per-head dedupe rule in the
    new skill file.
@@ -153,9 +163,10 @@ At approval (this PR):
    rows.
 3. Add the consumer-framed `CHANGELOG.md` entry naming FS-0057 (rule 7 requires
    it at `approved`), **before** the approval record.
-4. Record the approval: flip FS-0057 and this plan to `approved`, set
-   `approved_by:`, and commit with `Approved-By:` / `Approved-Artifacts:`
-   trailers per ADR-0026.
+4. Record the approval: flip this plan back to `approved`, set `approved_by:`,
+   and commit with `Approved-By:` / `Approved-Artifacts:` trailers per ADR-0026.
+   (FS-0057's `approved` status from the recorded approval at
+   d377ceed86a2c9ee0b74ef515e00cc56985633be stands and is not re-flipped.)
 
 After approval, in the follow-up change:
 
@@ -163,7 +174,6 @@ After approval, in the follow-up change:
    the skill.
 2. Add the autonomous/consensus mode subsection to `workflows/session-modes.md`
    referencing the skill.
-3. Write the bats tests against the comment template parser.
 
 ## 6. Constraints and Guardrails
 

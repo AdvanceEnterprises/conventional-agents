@@ -99,6 +99,20 @@ matches_posix() {
   fi
 }
 
+@test "SC-2: round 0 and a non-numeric round are rejected — the round slot is a positive integer" {
+  local re
+  re="$(published_regex "$SKILL")"
+  for bad in 0 00 01 2x; do
+    if matches_posix "$re" \
+      "### ollama-cloud/deepseek-v4.1-flash delta re-review on $GOOD_SHA round $bad: pass"; then
+      fail "the published regex accepted round $bad"
+    fi
+  done
+  # A positive multi-digit round still parses.
+  matches_posix "$re" \
+    "### ollama-cloud/deepseek-v4.1-flash delta re-review on $GOOD_SHA round 10: pass"
+}
+
 @test "SC-2: the regex is engine-agnostic — no bracket-expression escapes, no GNU [[:space:]] drift via \\s" {
   local re
   re="$(published_regex "$SKILL")"
