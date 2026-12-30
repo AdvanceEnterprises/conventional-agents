@@ -329,17 +329,32 @@ jobs:
     # preserves the audit's semantics exactly.
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # One definition for the audited interpreter: tarball URL, source
+      # tree, build dir, BASH32_BIN path and the version assertion all
+      # derive from it (round-A minor 4). Not named BASH_VERSION — that
+      # variable belongs to the interpreter.
+      AUDIT_BASH_VERSION: "3.2.57"
+      AUDIT_BASH_TARBALL_SHA256: "3fa9daf85ebf35068f090ce51283ddeeb3c75eb5bc70b1a4a7cb05868bfe06a4"
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - name: Build bash 3.2.57 from the GNU tarball
+      - name: Build bash from the GNU tarball
+        # Build in $RUNNER_TEMP, not $GITHUB_WORKSPACE: the checkout is
+        # PR-controlled, and extracting into it could follow a PR-planted
+        # path/symlink (round-A minor 5).
+        working-directory: ${{ runner.temp }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -yqq build-essential bison bats jq
-          curl -fsSLO https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
-          tar xzf bash-3.2.57.tar.gz
-          cd bash-3.2.57
+          curl -fsSLO "https://ftp.gnu.org/gnu/bash/bash-${AUDIT_BASH_VERSION}.tar.gz"
+          # Fail closed on the tarball before it is executed as the audit
+          # interpreter (round-A minor 1).
+          echo "${AUDIT_BASH_TARBALL_SHA256}  bash-${AUDIT_BASH_VERSION}.tar.gz" | sha256sum -c -
+          rm -rf "bash-${AUDIT_BASH_VERSION}"
+          tar xzf "bash-${AUDIT_BASH_VERSION}.tar.gz"
+          cd "bash-${AUDIT_BASH_VERSION}"
           # bash 3.2 pre-dates GCC 14's default-on -Werror=... diagnostics,
           # the gnu23 zero-arg-prototype semantics of GCC 15 (observed on
           # the ubuntu-26.04 runner image: `list_reverse ()` parsed as
@@ -354,11 +369,15 @@ jobs:
           # directory"). Build single-threaded — it is ~4 minutes, well
           # inside this job's allowance.
           make >/dev/null
-          ./bash -c '[[ ${BASH_VERSINFO[0]} -eq 3 && ${BASH_VERSINFO[1]} -eq 2 && ${BASH_VERSINFO[2]} -eq 57 ]]'
+          ./bash -c "[[ \${BASH_VERSINFO[0]} -eq 3 && \${BASH_VERSINFO[1]} -eq 2 && \${BASH_VERSINFO[2]} -eq \${AUDIT_BASH_VERSION##*.} ]]"
       - name: Run audit fixtures under Bash 3.2
         run: |
-          export BASH32_BIN="$GITHUB_WORKSPACE/bash-3.2.57/bash"
-          "$BASH32_BIN" --version | head -1
+          export BASH32_BIN="$RUNNER_TEMP/bash-${AUDIT_BASH_VERSION}/bash"
+          # Fail closed if the fixtures would not run under the built
+          # interpreter — without this, a dropped export would silently
+          # fall back to the runner's Bash 5.x and still report green
+          # (round-A minor 2).
+          "$BASH32_BIN" -c "[[ \${BASH_VERSINFO[0]} -eq 3 && \${BASH_VERSINFO[1]} -eq 2 && \${BASH_VERSINFO[2]} -eq \${AUDIT_BASH_VERSION##*.} ]]"
           bats test/FS-0040/claim-audit-binding.bats \
             test/FS-0040/claim-audit-rename.bats \
             test/FS-0041/status-vs-delivery.bats
