@@ -349,7 +349,11 @@ jobs:
           # glibc 2.41, with -Wno-error=... for GCC 14 defaults and
           # -std=gnu17 for GCC 15's gnu23 default).
           ./configure -q CPPFLAGS="-DHAVE_STRSIGNAL -DSYS_SIGLIST_DECLARED -std=gnu17 -w -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
-          make -j2 >/dev/null
+          # readline's Makefile in bash 3.2 has missing dependencies; a
+          # parallel make races (observed: "ar: mbutil.o: No such file or
+          # directory"). Build single-threaded — it is ~4 minutes, well
+          # inside this job's allowance.
+          make >/dev/null
           ./bash -c '[[ ${BASH_VERSINFO[0]} -eq 3 && ${BASH_VERSINFO[1]} -eq 2 && ${BASH_VERSINFO[2]} -eq 57 ]]'
       - name: Run audit fixtures under Bash 3.2
         run: |
