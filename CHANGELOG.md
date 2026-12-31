@@ -13,6 +13,25 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Added
 
+#### FS-0043: Recorded exemptions reconcile landed, non-conforming cron commits
+
+- `scripts/cross-repo-lint.sh` now reads a per-repository exemption ledger
+  (`.github/agent-attribution-exemptions.tsv`, overridable with
+  `CA_ATTRIBUTION_EXEMPTIONS`) for post-boundary cron commits that already
+  landed without the terminal `mode=autonomous` marker. Matching is by exact
+  full SHA; the entry carries the recorded date and its evidence; a malformed
+  line fails the audit closed; and an exempted commit is still reported
+  (`EXEMPT …`, plus an `EXEMPT: N` summary and an exemption count on the
+  per-repo `OK` line), so a green audit never conceals that it was carried by a
+  record. Scope is the terminal-marker rule only — a missing, malformed, or
+  wrongly formatted `Agent-Attribution:` trailer stays non-exemptible. This
+  replaces the alternative of moving `CRON_ATTRIBUTION_BOUNDARY` forward, which
+  would silently weaken the rule for every commit in the widened window.
+- The repository's first entry records `ccbb7c8d` (cron trailer ending at
+  `session=` with no `mode=`), which had made the `validation` and
+  `lint-cross-repo` trunk contexts fail on every trunk push since 2026-12-25.
+  History is not rewritten: trailers are the audit record.
+
 #### FS-0055: Re-approval diagnostics for amended PLANs
 
 - Consumers running `scripts/check-status.sh` now receive a failure when a

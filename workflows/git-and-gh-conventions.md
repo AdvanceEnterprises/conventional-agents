@@ -1,5 +1,5 @@
 ---
-updated: 2026-10-22
+updated: 2026-12-31
 ---
 
 # Git + GitHub (gh) conventions
@@ -436,6 +436,14 @@ emails after `CRON_ATTRIBUTION_BOUNDARY` (default
 `2026-10-03T00:00:00Z`). Commits at or before that boundary are reported as
 grandfathered rather than rewritten. Consumers with a different adoption date
 must set the variable explicitly; invalid values fail closed.
+
+A post-boundary commit that already landed without the marker is not rewritten
+either — the trailer is the audit record. It is reconciled by recording its
+exact SHA and evidence in the audited repository's
+`.github/agent-attribution-exemptions.tsv`, and the audit reports it as `EXEMPT`
+on every run with the recorded reason (FS-0043 SC-8). An exemption covers only
+the terminal-marker rule: a missing or unreachable trailer is never exemptible,
+because the remedy there is to write or move the line.
 
 This makes unattended work distinguishable from supervised work at commit level and at
 work-item-comment level. The autonomous gate (`ADR-0019`) is auditable because the actor
