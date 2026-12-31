@@ -121,8 +121,8 @@ All feature specs must use the template defined in `templates/core/feature-spec.
 | FS-0024 | Portable governance gates — vendored checks target the host repository, not the framework | implemented |
 | FS-0026 | ADR and PLAN scaffolding CLI — npm run new:adr and npm run new:plan | implemented |
 | FS-0027 | Workflow and guideline doc freshness gate — enforce updated: frontmatter | implemented |
-| FS-0029 | Executable layer for the GitHub binding — provisioning, initialisation, and audit commands | implemented |
 | FS-0028 | ADR supersession chain gate — machine-check superseded_by completeness | implemented |
+| FS-0029 | Executable layer for the GitHub binding — provisioning, initialisation, and audit commands | implemented |
 | FS-0030 | Claude Code runtime binding — the first agent-runtime binding under ADR-0039 | implemented |
 | FS-0031 | Governed-agent benchmark harness — reproducible functional + governance scoring | implemented |
 | FS-0033 | Governance CI on stacked and non-trunk pull requests | implemented |
@@ -144,10 +144,6 @@ All feature specs must use the template defined in `templates/core/feature-spec.
 | FS-0050 | Run-batch tier-integrity check | implemented |
 | FS-0051 | First pilot — an authorized feature draft-spec produces one canonical draft FS PR | draft |
 | FS-0052 | Hermes Agent runtime binding — the second agent-runtime binding under ADR-0039 | draft |
-| FS-0055 | Re-approval detection and diagnostics for amended PLANs | implemented |
-| FS-0058 | Local governed-ID citation resolution gate | draft |
-
-| FS-0041 | Status-vs-delivery consistency audit — detect governed documents that lag shipped implementation | draft |
 | FS-0053 | Portable flow-report read-model and Git-native work-item boundary | draft |
 | FS-0054 | Optional consumer conformance doctor — standalone package boundary and clean-adopter checks | draft |
 | FS-0055 | Re-approval detection and diagnostics for amended PLANs | implemented |

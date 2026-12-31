@@ -58,10 +58,10 @@ All change plans must use the template defined in `templates/core/change-plan.md
 | PLAN-0023 | Implement FS-0023 Runbook document type | FS-0023 | implemented |
 | PLAN-0024 | Implement FS-0024 Portable governance gates | FS-0024 | implemented |
 | PLAN-0026 | Implement FS-0026 ADR and PLAN scaffolding CLI | FS-0026 | implemented |
-| PLAN-0034 | Implement ADR-0034 MCP tool category and GitHub skills consolidation | ADR-0034 | deprecated |
 | PLAN-0027 | Implement FS-0027 Workflow and guideline freshness gate | FS-0027 | implemented |
-| PLAN-0035 | Implement FS-0029 Executable layer for the GitHub binding | FS-0029 | implemented |
 | PLAN-0028 | Implement FS-0028 ADR supersession chain gate | FS-0028 | implemented |
+| PLAN-0034 | Implement ADR-0034 MCP tool category and GitHub skills consolidation | ADR-0034 | deprecated |
+| PLAN-0035 | Implement FS-0029 Executable layer for the GitHub binding | FS-0029 | implemented |
 | PLAN-0036 | Implement FS-0030 Claude Code runtime binding | FS-0030 | implemented |
 | PLAN-0037 | Implement FS-0031 Governed-agent benchmark harness | FS-0031 | implemented |
 | PLAN-0039 | Implement FS-0033 Governance CI on stacked and non-trunk PRs | FS-0033 | implemented |
@@ -87,6 +87,3 @@ All change plans must use the template defined in `templates/core/change-plan.md
 | PLAN-0061 | Implement FS-0057 in-cycle re-review trace convention | FS-0057 | draft |
 | PLAN-0062 | Implement FS-0055 re-approval diagnostics for amended PLANs | FS-0055 | implemented |
 | PLAN-0063 | Implement FS-0058 Local governed-ID citation resolution gate | FS-0058 | draft |
-
-| PLAN-0046 | Implement FS-0040 Governed-ID claim audit | FS-0040 | draft |
-| PLAN-0047 | Implement FS-0041 Status-vs-delivery consistency audit | FS-0041 | draft |
