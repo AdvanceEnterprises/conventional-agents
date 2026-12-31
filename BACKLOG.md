@@ -209,9 +209,17 @@ containing a directory separator. The residue is `REF_EXEMPT`, three entries for
 the framework tells a consumer to create in *their* repo — syntactically identical to
 references to ours, so they cannot be distinguished automatically.
 
-**`docs/ARC42.md` is stale** — already recorded below, but publication raises its
-priority. `status: Draft`, §9's ADR list stops at `ADR-0009`, and it references two
-guidelines that do not exist.
+**`docs/ARC42.md` refresh is in review, with one open question** — this was a
+publication-priority item. PR #247 (draft) replaces the front matter with the
+field set `templates/core/architecture-arc42.md` already carries for
+architecture documents, and collapses §9 to the checked `docs/decisions/README.md`
+index — `status:` and `last_updated:` are gone along with the fields that
+carried them. Before the refresh §9 held 31 rows through `ADR-0031` across
+seven grouped sub-tables — the `ADR-0009` figure recorded here described only
+the first sub-table, which runs through `ADR-0010`. The two phantom guideline
+references were already annotated in §8.3/§8.4 rather than linked, so the
+refresh had nothing to remove. The status-vocabulary question the refresh
+sidesteps is still open — see the note under Known gaps.
 
 **`ADR-0003`** mirrors arc42 as a submodule; that submodule was removed in v2.1.0.
 `docs/ARC42.md` records the removal, but the ADR's status does not.
@@ -556,10 +564,25 @@ standards and lost track of one. Its second-highest quality goal is Tool Neutral
 inventing — but only if the tracking is recorded. An adopted standard with no reference
 entry is the same class of gap as a rule with no ADR.
 
-### `docs/ARC42.md` is stale
+### `docs/ARC42.md` front-matter status has no defined vocabulary
 
-- `status: Draft` and `last_updated: 2026-07-12` lag the substantive refreshes
-  since (skill split #118, frontmatter conformance #116, binding-authoring #123).
+- The staleness recorded here — `status: Draft` and `last_updated: 2026-09-09` lagging
+  the substantive refreshes (skill split #118, frontmatter conformance #116,
+  binding-authoring #123) — is addressed on `autonomy/arc42-refresh-2026-10-27`
+  (PR #247, draft): the front matter is replaced with the field set
+  `templates/core/architecture-arc42.md` carries for architecture documents
+  (`type`, `id`, `system`, `scope`, `stability`, `owner`, `related_adrs`,
+  `tags`, `created`, `updated`), so neither `status:` nor `last_updated:` is
+  carried at all — the refresh sidesteps the vocabulary question rather than
+  answering it. §9 is collapsed to the checked `docs/decisions/README.md` index.
+- Still open: `workflows/document-lifecycle.md` defines no document class for
+  architecture documents, and the only `current` the repository defines is the
+  runbook-execution meaning (`workflows/document-lifecycle.md:132`). Should a
+  `status:` field ever return to an architecture document, closing that needs
+  an approved FS and PLAN — the `FS-0023`/`PLAN-0023` precedent that established
+  the Runbooks class. The smaller alternative PR #247 adopted is the field set
+  `templates/core/architecture-arc42.md` already carries, which
+  `docs/operations/ARC42.md` follows.
 
 ### Lint coverage is enumerated, not discovered
 
