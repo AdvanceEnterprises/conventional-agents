@@ -180,3 +180,91 @@ batch_commit() {
   [ "$status" -eq 1 ]
   echo "$output" | grep -qF "ADR-0002 is 'proposed'"
 }
+
+# ── round-A follow-ups ───────────────────────────────────────────────────────
+
+@test "a space-separated batch list passes" {
+  local repo="$BATS_TEST_TMPDIR/spacelist"
+  new_repo "$repo"; seed_docs "$repo"
+  batch_commit "$repo" "docs/specifications/FS-0001-approved.md" "FS-0001 ADR-0001"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "two Approved-Artifacts trailer lines pass" {
+  local repo="$BATS_TEST_TMPDIR/twolines"
+  new_repo "$repo"; seed_docs "$repo"
+  printf 'batch change\n' >> "$repo/docs/specifications/FS-0001-approved.md"
+  git -C "$repo" add "docs/specifications/FS-0001-approved.md"
+  git -C "$repo" commit -q -m "record batch acceptance" \
+    -m "$(printf 'Approved-Artifacts: FS-0001\nApproved-Artifacts: ADR-0001')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "an artifact with a bare-ID filename resolves" {
+  # docs/decisions/ADR-0005.md (no slug) is a legal document shape; a batch
+  # naming it must not report an unresolvable artifact.
+  local repo="$BATS_TEST_TMPDIR/bareid"
+  new_repo "$repo"; seed_docs "$repo"
+  cat > "$repo/docs/decisions/ADR-0005.md" <<'EOF'
+---
+type: adr
+id: ADR-0005
+status: accepted
+---
+# ADR-0005
+EOF
+  printf 'batch change\n' >> "$repo/docs/decisions/ADR-0005.md"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "record batch acceptance" \
+    -m "Approved-Artifacts: ADR-0005"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "a clean merge carrying the batch trailer is not judged on parent diffs" {
+  # diff-tree -c emits the combined diff: a clean merge contributes no changed
+  # paths, so a merge message ending in the batch trailer reports no overreach
+  # on the branch-side or trunk-side paths it merged.
+  local repo="$BATS_TEST_TMPDIR/cleanmerge"
+  new_repo "$repo"; seed_docs "$repo"
+  git -C "$repo" checkout -q -b side
+  printf 'plain change\n' >> "$repo/docs/change-plans/README.md"
+  git -C "$repo" add docs/change-plans/README.md
+  git -C "$repo" commit -q -m "plain change on side"
+  git -C "$repo" checkout -q trunk
+  printf 'plain change\n' >> "$repo/docs/specifications/README.md"
+  git -C "$repo" add docs/specifications/README.md
+  git -C "$repo" commit -q -m "plain change on trunk"
+  git -C "$repo" merge -q side \
+    -m "merge side" \
+    -m "$(printf 'Approved-Artifacts: FS-0001, ADR-0001')"
+
+  run env CA_TARGET_REPO="$repo" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qE 'ERROR'
+}
+
+@test "shallow history fails closed with rc=2" {
+  local repo="$BATS_TEST_TMPDIR/shallow-src"
+  local shallow="$BATS_TEST_TMPDIR/shallow"
+  new_repo "$repo"; seed_docs "$repo"
+  batch_commit "$repo" "docs/specifications/FS-0001-approved.md" "FS-0001"
+  git clone -q --depth 1 "file://$repo" "$shallow"
+
+  run env CA_TARGET_REPO="$shallow" bash "$SCRIPT" HEAD
+
+  [ "$status" -eq 2 ]
+  echo "$output" | grep -qF "shallow or unavailable"
+}
