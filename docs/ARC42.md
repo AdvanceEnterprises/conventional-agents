@@ -8,7 +8,7 @@ owner: project maintainers
 related_adrs: [ADR-0003, ADR-0017, ADR-0024]
 tags: [architecture, arc42, governance]
 created: 2026-01-29
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 <!-- markdownlint-disable-file MD025 -->
@@ -302,7 +302,7 @@ Key elements (current set):
 - `skills/role-aware-session/` — session mode inference, role boundaries, safety gates.
 - `skills/document-lifecycle/` — FS/PLAN/ADR lifecycle, templates, front matter hygiene.
 - `skills/git-commit-identity/` — commit identity and `Agent-Attribution:` trailers
-  (`ADR-0011`/`ADR-0018`/`ADR-0029`/`ADR-0036`).
+  (`ADR-0011`/`ADR-0018`/`ADR-0029`; `ADR-0036` proposes a vocabulary canon).
 - `skills/git-branch-and-commit/` — branching, Conventional Commits, commit bodies.
 - `skills/gh-pr-workflow/` — pull-request lifecycle and the merge gate (`ADR-0012`).
 - `skills/versioning-and-releases/` — semver, changelogs, release process.
