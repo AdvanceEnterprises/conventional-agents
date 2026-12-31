@@ -3,6 +3,7 @@
 #
 # Checks:
 #   1. Agent-Attribution trailer format (FS-0017) across recent commits
+#      (anchored; fails closed on shallow clones that cannot resolve the anchor)
 #   2. README index consistency (all doc files referenced)
 #   3. FS/PLAN numbering validity within each repo (no duplicate IDs)
 #   4. Post-boundary cron attribution requires terminal mode=autonomous
@@ -273,6 +274,17 @@ for REPO in "${REPOS[@]}"; do
     continue
   fi
 
+  # Documented opt-out (FS-0047 SC-9, scripts/README.md). An instance with both
+  # allowlists unconfigured may set CA_SKIP_ATTRIBUTION=1, and the run must then
+  # report SKIP rather than any failure. Resolve it BEFORE range selection: the
+  # shallow-clone guard below is part of the attribution audit, so it must not
+  # turn an explicit opt-out into a hard failure on a repo that was never going
+  # to be audited (review round B, PR #255).
+  if [ -z "${AGENT_EMAILS}${CRON_AGENT_EMAILS}" ] && [ "${CA_SKIP_ATTRIBUTION:-0}" = "1" ]; then
+    echo "  SKIP  $REPO_NAME (attribution unconfigured; CA_SKIP_ATTRIBUTION=1 — cron boundary not enforced)"
+    continue
+  fi
+
   # Resolve default branch and commit range. The validation surface is
   # hermetic: callers must prepare any remote refs before invoking this script.
   DEFAULT_BRANCH="$(_resolve_default_branch "$REPO")"
@@ -288,23 +300,93 @@ for REPO in "${REPOS[@]}"; do
   if [ -n "${COMMIT_RANGE:-}" ]; then
     RANGE="$COMMIT_RANGE"
   else
-    _anchor="$(git -C "$REPO" describe --first-parent --tags --match 'v*' --abbrev=0 "origin/$DEFAULT_BRANCH" 2>/dev/null || true)"
+    # Issue #221: a shallow clone cannot perform the anchored audit that #141
+    # relies on, so shallow state is decided BEFORE anchor selection rather than
+    # only when no anchor resolves. A depth-limited clone still fetches the tags
+    # that point into its window, so `git describe` can return a recent release
+    # even though the floor (and the history behind it) is absent; anchoring
+    # there audits a truncated range and reports OK — the exact fail-open shape
+    # #221 was filed against. Fail closed whenever the clone is shallow and the
+    # floor does not resolve locally, independent of which other tags resolve.
+    _is_shallow="$(git -C "$REPO" rev-parse --is-shallow-repository 2>/dev/null || printf 'unknown')"
+    if [ "$_is_shallow" = "unknown" ]; then
+      err "$REPO_NAME: Git cannot determine whether the repository is shallow; the attribution audit cannot be anchored safely. Repair the checkout or set an explicit COMMIT_RANGE"
+      continue
+    fi
     _floor=""
     if [ -n "$ATTRIBUTION_MIN_ANCHOR" ] && git -C "$REPO" rev-parse --verify --quiet "$ATTRIBUTION_MIN_ANCHOR" >/dev/null 2>&1; then
       _floor="$ATTRIBUTION_MIN_ANCHOR"
     fi
+    if [ "$_is_shallow" = "true" ] && [ -z "$_floor" ]; then
+      err "$REPO_NAME: repository is shallow and the ATTRIBUTION_MIN_ANCHOR floor does not resolve locally — a release tag inside the fetched window would silently anchor the audit to a truncated range (issue #221). Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+      continue
+    fi
+    _anchor="$(git -C "$REPO" describe --first-parent --tags --match 'v*' --abbrev=0 "origin/$DEFAULT_BRANCH" 2>/dev/null || true)"
+    _range_bottom=""
     if [ -n "$_anchor" ] && [ -n "$_floor" ]; then
       if git -C "$REPO" merge-base --is-ancestor "$_anchor" "$_floor"; then
         RANGE="$_anchor..origin/$DEFAULT_BRANCH"
+        _range_bottom="$_anchor"
       else
         RANGE="$_floor..origin/$DEFAULT_BRANCH"
+        _range_bottom="$_floor"
       fi
     elif [ -n "$_anchor" ]; then
       RANGE="$_anchor..origin/$DEFAULT_BRANCH"
+      _range_bottom="$_anchor"
     elif [ -n "$_floor" ]; then
       RANGE="$_floor..origin/$DEFAULT_BRANCH"
+      _range_bottom="$_floor"
     else
+      # Reachable only on a non-shallow clone: the shallow case failed closed
+      # above, so the ~20 fallback can no longer hide truncated history.
       RANGE="origin/$DEFAULT_BRANCH~20..origin/$DEFAULT_BRANCH"
+    fi
+
+    # PR #255 review round B: resolving the floor is NOT proof the anchored
+    # history is complete. A shallow clone can fetch the floor tag as a
+    # detached boundary commit ('git fetch --depth 1 <remote> tag v2.1.0')
+    # while the clone's own shallow boundary still cuts the floor-to-head
+    # path — RANGE resolves, rev-list walks only the fetched window, and
+    # commits between the boundary and the floor are never visited, so a
+    # missing trailer below the boundary can yield OK (fail-open). Prove the
+    # path instead of trusting the resolved ref: every shallow-boundary
+    # commit must be at-or-below the RANGE bottom, i.e. merge-base must
+    # PROVE it an ancestor (through a cut it can only fail, so an
+    # unprovable boundary fails closed, and a boundary on a disconnected
+    # side branch that is not on the audited path is skipped). Explicit
+    # COMMIT_RANGE is the caller's declaration and is not gated here.
+    if [ "$_is_shallow" = "true" ] && [ -n "$_range_bottom" ]; then
+      _shallow_file="$(git -C "$REPO" rev-parse --path-format=absolute --git-path shallow 2>/dev/null || true)"
+      if [ -z "$_shallow_file" ]; then
+        case "$(git -C "$REPO" rev-parse --git-dir 2>/dev/null || true)" in
+          /*) _shallow_file="$(git -C "$REPO" rev-parse --git-dir)/shallow" ;;
+          *) _shallow_file="$REPO/$(git -C "$REPO" rev-parse --git-dir)/shallow" ;;
+        esac
+      fi
+      if [ ! -f "$_shallow_file" ]; then
+        err "$REPO_NAME: repository is shallow but the shallow-boundary file cannot be read — the completeness of the floor-to-head path cannot be proven. Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+        continue
+      fi
+      _boundary_path_cut=""
+      while IFS= read -r _boundary; do
+        [ -z "$_boundary" ] && continue
+        # On the audited path = reachable from origin/<default branch> yet not
+        # PROVABLY an ancestor of the range bottom. merge-base cannot walk
+        # through a shallow cut, so an unprovable boundary (cut ancestry, e.g.
+        # a disconnected floor fetch whose window boundary sits above it)
+        # fails closed; a boundary below the floor — at or older than it —
+        # proves ancestor and lets the anchored audit proceed.
+        if git -C "$REPO" merge-base --is-ancestor "$_boundary" "origin/$DEFAULT_BRANCH" >/dev/null 2>&1 &&
+           ! git -C "$REPO" merge-base --is-ancestor "$_boundary" "$_range_bottom" >/dev/null 2>&1; then
+          _boundary_path_cut="$_boundary"
+          break
+        fi
+      done < "$_shallow_file"
+      if [ -n "$_boundary_path_cut" ]; then
+        err "$REPO_NAME: shallow boundary <$_boundary_path_cut> lies between the anchored range bottom ($_range_bottom) and origin/$DEFAULT_BRANCH — commits between the boundary and the floor were never fetched, so the anchored audit would silently skip them (PR #255 review round B). Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+        continue
+      fi
     fi
   fi
 
@@ -329,10 +411,6 @@ for REPO in "${REPOS[@]}"; do
   CRON_GRANDFATHERED_COUNT=0
   CRON_EXEMPT_COUNT=0
   if [ -z "${AGENT_EMAILS}${CRON_AGENT_EMAILS}" ]; then
-    if [ "${CA_SKIP_ATTRIBUTION:-0}" = "1" ]; then
-      echo "  SKIP  $REPO_NAME (attribution unconfigured; CA_SKIP_ATTRIBUTION=1 — cron boundary not enforced)"
-      continue
-    fi
     err "$REPO_NAME: AGENT_EMAILS and CRON_AGENT_EMAILS are empty — attribution checks cannot run; set them explicitly, or set CA_SKIP_ATTRIBUTION=1 to skip"
     continue
   fi
