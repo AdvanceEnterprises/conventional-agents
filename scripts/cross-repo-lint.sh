@@ -6,6 +6,8 @@
 #   2. README index consistency (all doc files referenced)
 #   3. FS/PLAN numbering validity within each repo (no duplicate IDs)
 #   4. Post-boundary cron attribution requires terminal mode=autonomous
+#      (already-landed nonconforming commits are reported as EXEMPT only when
+#      an exact SHA is recorded in the audited repo's exemption ledger)
 #
 # Bash 3.2+ compatible (no associative arrays).
 #
@@ -25,6 +27,10 @@
 #                      Default: 2026-10-03T00:00:00Z (the adoption boundary).
 #   CRON_AGENT_EMAILS — space-separated unattended actor emails. Empty by
 #                      default; set explicitly to enable attribution checks.
+#   CA_ATTRIBUTION_EXEMPTIONS — path to a recorded-exemption ledger for the
+#                      terminal mode=autonomous rule. Default: the audited
+#                      repo's .github/agent-attribution-exemptions.tsv. A
+#                      named path that does not exist fails closed.
 #   CA_SKIP_ATTRIBUTION — set to 1 to skip the attribution check entirely
 #                      when the allowlists are unconfigured; the run reports
 #                      SKIP, never "enforced".
@@ -137,6 +143,94 @@ if ! CRON_BOUNDARY_EPOCH="$(_parse_cron_boundary "$CRON_ATTRIBUTION_BOUNDARY")";
   exit 1
 fi
 
+# ── recorded exemptions for the cron-boundary rule (FS-0043 SC-8) ────────────
+# A post-boundary cron commit that ALREADY LANDED without the terminal marker
+# cannot be repaired here: rewriting the commit falsifies the audit record, and
+# FS-0043's non-goals plus workflows/git-and-gh-conventions.md forbid editing
+# trailers retroactively ("the trailer is the audit record"). The reconciliation
+# is an explicit, reviewed ledger of exact commit SHAs, each carrying its own
+# evidence. The rule keeps enforcing for every other commit, and an exempted
+# commit is still REPORTED (never silently absorbed into a green run).
+#
+# Resolution, per audited repository:
+#   1. CA_ATTRIBUTION_EXEMPTIONS — explicit path, one ledger for every repo.
+#      A named ledger that does not exist fails closed: the caller's recorded
+#      evidence went missing, which must not read as "no exemptions".
+#   2. <repo>/.github/agent-attribution-exemptions.tsv — the default. The ledger
+#      lives beside the history it describes, so a consumer carries its own and
+#      a multi-repo sweep never cross-applies another repo's exemptions.
+#   3. neither present — no exemptions, exactly the pre-ledger behavior.
+# Line format: <40-hex sha><TAB><YYYY-MM-DD recorded><TAB><evidence>
+# `#` comments and blank lines are ignored. Anything else is a hard failure.
+#
+# Scope is deliberately narrow: only the terminal-mode=autonomous rule (SC-1) is
+# exemptible. A missing, malformed, or wrongly formatted trailer is never
+# covered — those remedies are "write it" and "move it", not "record it".
+CA_ATTRIBUTION_EXEMPTIONS="${CA_ATTRIBUTION_EXEMPTIONS:-}"
+_EX_SHA=()
+_EX_DATE=()
+_EX_REASON=()
+
+# Load one repository's ledger into the _EX_* globals. Called per repo, after the
+# repo is known to exist; a malformed entry records an error (fail closed) and is
+# skipped, so the rest of the ledger still reports accurately.
+_load_attribution_exemptions() {
+  local repo="$1" name="$2" path line sha date reason lineno=0
+  _EX_SHA=()
+  _EX_DATE=()
+  _EX_REASON=()
+  if [ -n "$CA_ATTRIBUTION_EXEMPTIONS" ]; then
+    path="$CA_ATTRIBUTION_EXEMPTIONS"
+    if [ ! -f "$path" ]; then
+      err "$name: CA_ATTRIBUTION_EXEMPTIONS names '$path', which does not exist — a named exemption ledger fails closed rather than silently exempting nothing"
+      return 0
+    fi
+  else
+    path="$repo/.github/agent-attribution-exemptions.tsv"
+    [ -f "$path" ] || return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    lineno=$((lineno + 1))
+    case "$line" in
+      ''|'#'*) continue ;;
+    esac
+    # Tab-separated; the evidence field is free text and keeps embedded spaces.
+    sha=""
+    date=""
+    reason=""
+    IFS=$'\t' read -r sha date reason <<<"$line"
+    if ! printf '%s\n' "$sha" | grep -qE '^[0-9a-f]{40}$'; then
+      err "$name: exemption ledger $path line $lineno — first field must be a full 40-character lowercase commit SHA (got '${sha}')"
+      continue
+    fi
+    if ! printf '%s\n' "$date" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+      err "$name: exemption ledger $path line $lineno — second field must be the recorded date as YYYY-MM-DD (got '${date}')"
+      continue
+    fi
+    if [ -z "$(printf '%s' "$reason" | tr -d '[:space:]')" ]; then
+      err "$name: exemption ledger $path line $lineno — third field must record the evidence for the exemption"
+      continue
+    fi
+    _EX_SHA+=("$sha")
+    _EX_DATE+=("$date")
+    _EX_REASON+=("$reason")
+  done <"$path"
+}
+
+# Echo the index of a matching exemption, or fail. Exact-SHA match only: a short
+# prefix would let a typo silently excuse a different commit.
+_exemption_index() {
+  local sha="$1" i=0
+  while [ "$i" -lt "${#_EX_SHA[@]}" ]; do
+    if [ "${_EX_SHA[$i]}" = "$sha" ]; then
+      printf '%s\n' "$i"
+      return 0
+    fi
+    i=$((i + 1))
+  done
+  return 1
+}
+
 # ── check 1: Agent-Attribution format ───────────────────────────────────────
 echo "─── check 1: Agent-Attribution trailer format (FS-0017) ───"
 # FS-0017: actor name is freeform (may contain parentheses, e.g.
@@ -171,6 +265,7 @@ CRON_AGENT_EMAILS="${CRON_AGENT_EMAILS:-}"
 # untagged consumer repos fall back to their ~20 window.
 ATTRIBUTION_MIN_ANCHOR="${ATTRIBUTION_MIN_ANCHOR:-v2.1.0}"
 TOTAL_BAD=0
+EXEMPT_TOTAL=0
 for REPO in "${REPOS[@]}"; do
   REPO_NAME="$(basename "$REPO")"
   if ! git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
@@ -232,6 +327,7 @@ for REPO in "${REPOS[@]}"; do
   MALFORMED_COUNT=0
   CRON_BAD_COUNT=0
   CRON_GRANDFATHERED_COUNT=0
+  CRON_EXEMPT_COUNT=0
   if [ -z "${AGENT_EMAILS}${CRON_AGENT_EMAILS}" ]; then
     if [ "${CA_SKIP_ATTRIBUTION:-0}" = "1" ]; then
       echo "  SKIP  $REPO_NAME (attribution unconfigured; CA_SKIP_ATTRIBUTION=1 — cron boundary not enforced)"
@@ -240,6 +336,7 @@ for REPO in "${REPOS[@]}"; do
     err "$REPO_NAME: AGENT_EMAILS and CRON_AGENT_EMAILS are empty — attribution checks cannot run; set them explicitly, or set CA_SKIP_ATTRIBUTION=1 to skip"
     continue
   fi
+  _load_attribution_exemptions "$REPO" "$REPO_NAME"
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     COMMIT_HASH=$(echo "$line" | awk '{print $1}')
@@ -305,9 +402,17 @@ for REPO in "${REPOS[@]}"; do
         echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution timestamp unreadable (empty committer time) — cannot evaluate the boundary (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
       elif [ "$COMMIT_EPOCH" -gt "$CRON_BOUNDARY_EPOCH" ]; then
         if ! echo "$RAW" | grep -qE ';[[:space:]]*mode=autonomous$'; then
-          CRON_BAD_COUNT=$((CRON_BAD_COUNT + 1))
-          TOTAL_BAD=$((TOTAL_BAD + 1))
-          echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+          if _ex_idx="$(_exemption_index "$COMMIT_HASH")"; then
+            # Recorded, evidenced reconciliation of an already-landed commit —
+            # reported, never silent, and never a blanket excuse for a new one.
+            CRON_EXEMPT_COUNT=$((CRON_EXEMPT_COUNT + 1))
+            EXEMPT_TOTAL=$((EXEMPT_TOTAL + 1))
+            echo "  EXEMPT $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous — recorded ${_EX_DATE[$_ex_idx]}: ${_EX_REASON[$_ex_idx]}"
+          else
+            CRON_BAD_COUNT=$((CRON_BAD_COUNT + 1))
+            TOTAL_BAD=$((TOTAL_BAD + 1))
+            echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+          fi
         fi
       else
         CRON_GRANDFATHERED_COUNT=$((CRON_GRANDFATHERED_COUNT + 1))
@@ -318,11 +423,20 @@ for REPO in "${REPOS[@]}"; do
   _cron_suffix="cron boundary enforced"
   [ -z "$CRON_AGENT_EMAILS" ] && _cron_suffix="cron boundary NOT configured (CRON_AGENT_EMAILS empty)"
   if [ "$BAD_COUNT" -eq 0 ] && [ "$MISSING_COUNT" -eq 0 ] && [ "$MALFORMED_COUNT" -eq 0 ] && [ "$CRON_BAD_COUNT" -eq 0 ]; then
-    echo "  OK   $REPO_NAME (all $RANGE commits have correct attribution format; $_cron_suffix)"
+    if [ "$CRON_EXEMPT_COUNT" -gt 0 ]; then
+      # A green run must never hide the fact that it was carried by recorded
+      # exemptions; the count is part of the result, not a footnote.
+      echo "  OK   $REPO_NAME (all $RANGE commits pass — $CRON_EXEMPT_COUNT recorded historical exemption(s) applied; $_cron_suffix)"
+    else
+      echo "  OK   $REPO_NAME (all $RANGE commits have correct attribution format; $_cron_suffix)"
+    fi
   fi
 done
 if [ "$TOTAL_BAD" -gt 0 ]; then
   err "$TOTAL_BAD commit(s) with agent-attribution issues across repos"
+fi
+if [ "$EXEMPT_TOTAL" -gt 0 ]; then
+  echo "EXEMPT: $EXEMPT_TOTAL recorded historical exemption(s) applied — evidence lives in the audited repo's .github/agent-attribution-exemptions.tsv (override: CA_ATTRIBUTION_EXEMPTIONS). Exemptions are exact-SHA and cover only the terminal mode=autonomous rule."
 fi
 echo ""
 

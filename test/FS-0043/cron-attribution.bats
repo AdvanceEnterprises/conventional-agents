@@ -212,3 +212,120 @@ EOF
   echo "$output" | grep -qF "cron attribution timestamp unreadable"
   ! echo "$output" | grep -qF "grandfathered"
 }
+
+# --- recorded exemptions (SC-8) -------------------------------------------------
+# A post-boundary commit that already landed without the marker cannot be
+# repaired without rewriting the audit record, so it is reconciled by an exact
+# SHA in the audited repo's ledger. The rule keeps enforcing everywhere else, and
+# a green run carried by an exemption must say so.
+
+write_exemption() {
+  local repo="$1" sha="$2" date="${3:-2026-12-31}"
+  local reason="${4:-cron trailer lacks the terminal marker; landed before CI enforced FS-0043}"
+  mkdir -p "$repo/.github"
+  printf '%s\t%s\t%s\n' "$sha" "$date" "$reason" > \
+    "$repo/.github/agent-attribution-exemptions.tsv"
+}
+
+@test "a recorded exemption reconciles an already-landed post-boundary commit" {
+  local repo="$BATS_TEST_TMPDIR/exempted"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "exempt.txt"
+  write_exemption "$repo" "$(git -C "$repo" rev-parse HEAD)"
+
+  run_lint "$repo"
+
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF "EXEMPT "
+  echo "$output" | grep -qF "recorded 2026-12-31"
+  echo "$output" | grep -qF "1 recorded historical exemption(s) applied"
+  ! echo "$output" | grep -qF "BAD  "
+}
+
+@test "an exemption for a different commit does not cover the offender" {
+  local repo="$BATS_TEST_TMPDIR/other-sha"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "other.txt"
+  # A real commit in the fixture that is NOT the offender.
+  write_exemption "$repo" "$(git -C "$repo" rev-parse HEAD~1)"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "cron attribution missing terminal mode=autonomous (boundary"
+  ! echo "$output" | grep -qF "EXEMPT "
+}
+
+@test "a malformed exemption ledger fails closed instead of exempting" {
+  local repo="$BATS_TEST_TMPDIR/malformed-ledger"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "malformed.txt"
+  mkdir -p "$repo/.github"
+  # Short SHA: an abbreviation could silently excuse a different commit.
+  printf '%s\t%s\t%s\n' "$(git -C "$repo" rev-parse --short HEAD)" "2026-12-31" \
+    "abbreviated sha must not be honoured" > \
+    "$repo/.github/agent-attribution-exemptions.tsv"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "first field must be a full 40-character lowercase commit SHA"
+  # The unreadable entry excuses nothing, so the offender is still reported.
+  echo "$output" | grep -qF "cron attribution missing terminal mode=autonomous (boundary"
+  ! echo "$output" | grep -qF "EXEMPT "
+}
+
+@test "an exemption never covers a missing Agent-Attribution trailer" {
+  local repo="$BATS_TEST_TMPDIR/exemption-cannot-cover-missing"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: no trailer at all" "missing.txt"
+  write_exemption "$repo" "$(git -C "$repo" rev-parse HEAD)"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "missing Agent-Attribution trailer"
+  ! echo "$output" | grep -qF "EXEMPT "
+}
+
+@test "CA_ATTRIBUTION_EXEMPTIONS overrides the per-repo ledger" {
+  local repo="$BATS_TEST_TMPDIR/override-ledger"
+  local ledger="$BATS_TEST_TMPDIR/override-exemptions.tsv"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "override.txt"
+  printf '%s\t%s\t%s\n' "$(git -C "$repo" rev-parse HEAD)" "2026-12-31" \
+    "explicit ledger path" > "$ledger"
+  local range
+  range="$(git -C "$repo" rev-parse HEAD~1)..$(git -C "$repo" rev-parse HEAD)"
+
+  run env CA_TARGET_REPO="$repo" COMMIT_RANGE="$range" \
+    CRON_ATTRIBUTION_BOUNDARY="$BOUNDARY" CA_ATTRIBUTION_EXEMPTIONS="$ledger" \
+    bash "$LINT_SCRIPT"
+
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF "explicit ledger path"
+}
+
+@test "a named exemption ledger that does not exist fails closed" {
+  local repo="$BATS_TEST_TMPDIR/absent-ledger"
+  build_repo "$repo"
+  plant_human_commit "$repo" "human.txt"
+  local range
+  range="$(git -C "$repo" rev-parse HEAD~1)..$(git -C "$repo" rev-parse HEAD)"
+
+  run env CA_TARGET_REPO="$repo" COMMIT_RANGE="$range" \
+    CRON_ATTRIBUTION_BOUNDARY="$BOUNDARY" \
+    CA_ATTRIBUTION_EXEMPTIONS="$BATS_TEST_TMPDIR/definitely-absent.tsv" \
+    bash "$LINT_SCRIPT"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "CA_ATTRIBUTION_EXEMPTIONS names"
+}

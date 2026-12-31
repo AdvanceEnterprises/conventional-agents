@@ -582,7 +582,10 @@ repository set:
    Configured cron identities are subject to the boundary-aware ADR-0021 rule:
    after `CRON_ATTRIBUTION_BOUNDARY` their parsed trailer must end in
    `mode=autonomous`; commits at or before the boundary are reported as
-   grandfathered and are not rewritten.
+   grandfathered and are not rewritten, and a post-boundary commit that already
+   landed non-conforming is reported as `EXEMPT` only when its exact SHA is
+   recorded in the audited repo's exemption ledger (see **Recorded
+   exemptions**).
 2. **README index consistency** — every governed doc under `docs/decisions/`,
    `docs/specifications/`, and `docs/change-plans/` appears in its
    `README.md` index.
@@ -630,6 +633,12 @@ to set `CA_REPO_DIRS` or `CA_TARGET_REPO`, never a silent pass.
   "cron boundary not enforced" — never a passing attribution check).
 - `CRON_AGENT_EMAILS` — space-separated configured unattended actor emails;
   empty by default (set explicitly to enable the boundary-aware cron rule).
+- `CA_ATTRIBUTION_EXEMPTIONS` — path to a recorded-exemption ledger for the
+  terminal `mode=autonomous` rule. Default: the audited repository's own
+  `.github/agent-attribution-exemptions.tsv`. A named path that does not exist
+  **fails closed** — a caller who names a ledger has recorded evidence there,
+  and its absence must not read as "no exemptions". See **Recorded
+  exemptions** below.
 - **Diagnostic precedence.** If Git's trailer parser returns no trailer
   material, the missing/malformed-attribution diagnostic is emitted and the
   cron boundary check is skipped; no separate timestamp diagnostic is emitted.
@@ -658,6 +667,30 @@ workflow's `paths:` (any governed doc, `package.json`, `.github/**`,
 trailer on an agent-authored commit, a post-boundary cron trailer without
 terminal `mode=autonomous`, a doc missing from its README index, or a duplicate
 FS/PLAN ID. The audit is read-only; it never amends historical commits.
+
+**Recorded exemptions (FS-0043 SC-8).** A post-boundary cron commit that
+already landed without the marker cannot be repaired by this audit: rewriting
+it falsifies the audit record, and this repository's conventions forbid editing
+trailers retroactively
+(`workflows/git-and-gh-conventions.md` — "trailers are never edited
+retroactively — they are the audit record"). The reconciliation is a reviewed
+ledger beside the history it describes:
+`<audited repo>/.github/agent-attribution-exemptions.tsv`, overridable with
+`CA_ATTRIBUTION_EXEMPTIONS`. Each line is
+`<40-char lowercase SHA><TAB><YYYY-MM-DD recorded><TAB><evidence>`; `#` comments
+and blank lines are ignored. Matching is by **exact full SHA**, so an
+abbreviation or typo can never excuse a different commit, and entries that match
+no audited commit are inert (the ledger is per repository, so a multi-repo sweep
+never cross-applies one). A malformed line is an error, never a silent widening.
+
+Scope is deliberately narrow: an exemption covers **only** the terminal
+`mode=autonomous` rule. A missing, malformed, or wrongly formatted
+`Agent-Attribution:` trailer is never exemptible — those remedies are "write it"
+and "move it", not "record it". An exempted commit is still reported on every
+run (`EXEMPT <repo> <sha> … — recorded <date>: <evidence>`), the per-repo `OK`
+line says how many exemptions carried it, and the run ends with an
+`EXEMPT: N recorded historical exemption(s) applied` summary, so a green audit
+never hides the fact that it was carried by a record rather than by conformance.
 
 ## check-conformance.sh
 
