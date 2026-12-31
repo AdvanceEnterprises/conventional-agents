@@ -84,6 +84,7 @@ All change plans must use the template defined in `templates/core/change-plan.md
 | PLAN-0058 | Implement FS-0051 engine pilot | FS-0051 | draft |
 | PLAN-0059 | Implement FS-0052 Hermes Agent runtime binding | FS-0052 | draft |
 | PLAN-0062 | Implement FS-0055 re-approval diagnostics for amended PLANs | FS-0055 | implemented |
+| PLAN-0063 | Implement FS-0058 Local governed-ID citation resolution gate | FS-0058 | draft |
 
 | PLAN-0046 | Implement FS-0040 Governed-ID claim audit | FS-0040 | draft |
 | PLAN-0047 | Implement FS-0041 Status-vs-delivery consistency audit | FS-0041 | draft |
