@@ -339,6 +339,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The status gate's ADR-0026 approval check reads the commit that
+          # last touched each PLAN; shallow history makes a valid approval
+          # look absent and fails the Bash 3.2 execution fixture.
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
       - name: Build bash from the GNU tarball
         # Build in $RUNNER_TEMP, not $GITHUB_WORKSPACE: the checkout is
@@ -380,7 +384,8 @@ jobs:
           "$BASH32_BIN" -c "[[ \${BASH_VERSINFO[0]} -eq 3 && \${BASH_VERSINFO[1]} -eq 2 && \${BASH_VERSINFO[2]} -eq \${AUDIT_BASH_VERSION##*.} ]]"
           bats test/FS-0040/claim-audit-binding.bats \
             test/FS-0040/claim-audit-rename.bats \
-            test/FS-0041/status-vs-delivery.bats
+            test/FS-0041/status-vs-delivery.bats \
+            test/FS-0049/bash32-compat.bats
 
   validation:
     # FS-0039 / issue #132: the hermetic local validation contract is the
