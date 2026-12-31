@@ -324,19 +324,29 @@ claiming_scripts() {
 # (the caller SKIPs, naming the CA_BASH32 opt-in). Returns 11 when a binary was
 # configured but is unusable or is not Bash 3.2 — an explicitly configured path
 # that does not work is an error, not an absent optional binary (FS-0049), and a
-# Bash 5 binary cannot stand in as the 3.2 oracle.
+# Bash 5 binary cannot stand in as the 3.2 oracle. A set-but-empty variable is
+# configured but unusable too, so it must not fall through to a lower-precedence
+# variable or PATH.
 #
 # Precedence matches the FS-0040/FS-0041 fixtures: BASH32_BIN, CA_BASH32, then
 # `bash-3.2` on PATH.
 resolve_bash32() {
   local var="" candidate=""
 
-  if [ -n "${BASH32_BIN:-}" ]; then
+  if [ "${BASH32_BIN+x}" = x ]; then
     var="BASH32_BIN"
     candidate="$BASH32_BIN"
-  elif [ -n "${CA_BASH32:-}" ]; then
+    if [ -z "$candidate" ]; then
+      BASH32_ERROR="BASH32_BIN is set but empty — an explicitly configured Bash 3.2 path must be valid, not skipped (FS-0049)"
+      return 11
+    fi
+  elif [ "${CA_BASH32+x}" = x ]; then
     var="CA_BASH32"
     candidate="$CA_BASH32"
+    if [ -z "$candidate" ]; then
+      BASH32_ERROR="CA_BASH32 is set but empty — an explicitly configured Bash 3.2 path must be valid, not skipped (FS-0049)"
+      return 11
+    fi
   else
     candidate="$(command -v bash-3.2 || true)"
   fi
@@ -366,6 +376,26 @@ resolve_bash32() {
   BASH32="$candidate"
   BASH32_VERSION="$("$candidate" --version 2>/dev/null | head -1)"
   return 0
+}
+
+@test "bash32: explicitly empty BASH32_BIN fails closed ahead of CA_BASH32" {
+  BASH32_BIN=""
+  CA_BASH32="$(command -v bash)"
+
+  local rc=0
+  resolve_bash32 || rc=$?
+  [ "$rc" -eq 11 ]
+  [[ "$BASH32_ERROR" == *"BASH32_BIN is set but empty"* ]]
+}
+
+@test "bash32: explicitly empty CA_BASH32 fails closed ahead of PATH" {
+  unset BASH32_BIN
+  CA_BASH32=""
+
+  local rc=0
+  resolve_bash32 || rc=$?
+  [ "$rc" -eq 11 ]
+  [[ "$BASH32_ERROR" == *"CA_BASH32 is set but empty"* ]]
 }
 
 @test "bash32: no case statement is nested directly inside a process substitution" {
