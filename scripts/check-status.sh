@@ -466,6 +466,36 @@ check_readme_sync() {
 check_readme_sync "$FS_README"   "$FS_DIR"   "FS"
 check_readme_sync "$PLAN_README" "$PLAN_DIR" "PLAN"
 
+# --- rule 2b: README index row uniqueness (issue #273) -----------------------
+#
+# Rule 2 reads only the FIRST row per ID and rule 5 checks each row's own
+# title/status against front matter, so a stale duplicate row sitting beside the
+# current one was invisible: FS-0041 and FS-0048 each carried a second `draft`
+# row and PLAN-0046/PLAN-0047 each appeared twice while this script exited 0.
+# One row per governed ID per index is the invariant that would have caught it.
+check_readme_row_uniqueness() {
+  local readme="$1" prefix="$2" label
+
+  [ -f "$readme" ] || return 0
+  label="${readme#"$REPO_ROOT"/}"
+
+  while IFS=$'\t' read -r row_id row_count; do
+    [ -n "$row_id" ] || continue
+    echo "ERROR: $row_id has $row_count rows in $label — each governed ID must appear in exactly one index row."
+    errors=$((errors+1))
+  done < <(grep -E "^\| ${prefix}-[0-9]+ " "$readme" | awk -F'|' '{
+      id=$2
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", id)
+      counts[id]++
+    } END {
+      for (id in counts) if (counts[id] > 1) printf "%s\t%d\n", id, counts[id]
+    }' | sort)
+}
+
+check_readme_row_uniqueness "$FS_README"   "FS"
+check_readme_row_uniqueness "$PLAN_README" "PLAN"
+check_readme_row_uniqueness "$ADR_README"  "ADR"
+
 # --- rule 3: ADR index consistency (FS-0022 §1) ------------------------------
 
 # Build set of ADR files.

@@ -881,6 +881,22 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Fixed
 
+#### Duplicate index rows are detected and removed from the FS/PLAN indexes (issue #273)
+
+- **`scripts/check-status.sh` now fails when a governed ID appears in more than
+  one row of its index** (`docs/specifications/README.md`,
+  `docs/change-plans/README.md`, or `docs/decisions/README.md`). Previously the
+  gate read only the first matching row per ID, so a stale duplicate row beside
+  the current one passed with exit 0 — FS-0041 and FS-0048 each carried a second
+  `draft` row and PLAN-0046/PLAN-0047 each appeared twice. A host repository
+  running a vendored copy of the gate gets the same diagnostic on its own
+  indexes: every governed ID must appear in exactly one index row.
+- The framework indexes are reconciled so that invariant holds: the trailing
+  duplicate block is gone, FS-0053 and FS-0054 now have their single rows in the
+  specifications index in ID order, and PLAN-0054 has its single row in the
+  change-plans index. Every FS/PLAN/ADR row now reflects its file's front
+  matter.
+
 #### Lint coverage now covers every non-exempt tracked Markdown file (`#210`, coverage half)
 
 - **Closes the coverage half of #210.** `npm run lint:docs` and the
