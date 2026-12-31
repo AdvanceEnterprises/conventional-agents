@@ -712,12 +712,13 @@ trunk the anchored post-release commits (release-tagged repos) or the last 20
 trunk commits (untagged repos) for the standalone job. The workflow prepares
 the refs before invoking either entry point; the script itself never fetches.
 The workflow sets `CA_REPO_DIRS` to the runner
-workspace only — the runner holds one repository (all three repos are private),
-so the job is the fail-closed enforcement point for the calling repository. The
-full three-repo sweep runs in the maintenance tick, which holds all three
-checkouts on disk. Trigger paths: the job runs on any change matching the
-workflow's `paths:` (any governed doc, `package.json`, `.github/**`,
-`scripts/**`, `test/**`).
+workspace only — a CI runner typically holds one checkout, so the job is the
+fail-closed enforcement point for the calling repository. A caller auditing
+multiple repositories sets `CA_REPO_DIRS` to each repository root explicitly;
+a maintenance job with several checkouts on disk configures the full set
+rather than relying on an implicit fleet default. Trigger paths: the job runs
+on any change matching the workflow's `paths:` (any governed doc,
+`package.json`, `.github/**`, `scripts/**`, `test/**`).
 
 **Failure.** Exits non-zero when any repo has a malformed/missing attribution
 trailer on an agent-authored commit, a post-boundary cron trailer without
