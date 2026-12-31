@@ -10,6 +10,7 @@ interfaces:
   - "scripts/README.md"
   - "scripts/run-validation.sh"
   - "package.json"
+  - ".github/workflows/lint-docs.yml"
   - "test/FS-0045/**"
   - "INTEGRATION.md"
   - "README.md"
@@ -40,7 +41,7 @@ supersedes: []
 requires: []
 tags: [adr-authority, current-state, validation]
 created: 2026-10-04
-updated: 2026-11-12
+updated: 2026-12-31
 ---
 <!--
 PARSING_HINTS:
