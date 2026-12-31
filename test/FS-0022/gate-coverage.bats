@@ -289,6 +289,7 @@ PLAN_EOF
   [ -f "$SCRIPTS_README" ]
   # Every check in check-status.sh must have an entry.
   for term in "FS↔PLAN status pairing" \
+              "Index row uniqueness" \
               "ADR index consistency" \
               "FS index title sync" \
               "ADR structural completeness" \
@@ -352,6 +353,49 @@ PLAN_EOF
   # them reports all 23 as drifted. Guard the scoping decision, not just the behaviour.
   run run_check
   ! echo "$output" | grep -qE "PLAN-[0-9]+ front matter title"
+}
+
+# --- Index row uniqueness (issue #273) ----------------------------------------
+
+@test "index_rows: a duplicate FS index row is detected" {
+  # Rule 2 reads the first row per ID and rule 5 checks each row on its own, so
+  # a duplicate row whose title/status match front matter passed silently.
+  local backup
+  backup=$(mktemp)
+  cp "$FS_README" "$backup"
+  grep '^| FS-0001 ' "$FS_README" | head -1 >> "$FS_README"
+  run run_check
+  cp "$backup" "$FS_README"; rm -f "$backup"
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "FS-0001 has 2 rows in docs/specifications/README.md"
+}
+
+@test "index_rows: a duplicate PLAN index row is detected" {
+  local backup
+  backup=$(mktemp)
+  cp "$PLAN_README" "$backup"
+  grep '^| PLAN-0001 ' "$PLAN_README" | head -1 >> "$PLAN_README"
+  run run_check
+  cp "$backup" "$PLAN_README"; rm -f "$backup"
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "PLAN-0001 has 2 rows in docs/change-plans/README.md"
+}
+
+@test "index_rows: a duplicate ADR index row is detected" {
+  local backup
+  backup=$(mktemp)
+  cp "$ADR_README" "$backup"
+  grep '^| ADR-0006 ' "$ADR_README" | head -1 >> "$ADR_README"
+  run run_check
+  cp "$backup" "$ADR_README"; rm -f "$backup"
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "ADR-0006 has 2 rows in docs/decisions/README.md"
+}
+
+@test "index_rows: the committed tree has exactly one row per governed ID" {
+  run run_check
+  [ "$status" -eq 0 ]
+  ! echo "$output" | grep -qF "must appear in exactly one index row"
 }
 
 @test "resolve_doc_by_id: resolves both bare and suffixed filenames" {

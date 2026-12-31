@@ -195,6 +195,12 @@ target names a repository, not a directory within one.
 2. **FS and PLAN README index sync.** Every FS/PLAN file has a row in its
    directory's `README.md`, and the row's status matches the file's
    front-matter `status:`. (Original check; preserved.)
+2b. **Index row uniqueness** (issue #273). In `docs/specifications/README.md`,
+   `docs/change-plans/README.md`, and `docs/decisions/README.md`, no governed
+   ID (`FS-`, `PLAN-`, `ADR-`) may appear in more than one index row. Rules 2
+   and 4 read only the first matching row per ID, so a stale duplicate row
+   beside the current one passed silently; this rule fails on any ID with more
+   than one row.
 3. **ADR index consistency.** Every `docs/decisions/ADR-*.md` has a row in
    `docs/decisions/README.md`, and the row's H1 title and front-matter
    status match the file. The file is authoritative for both. Rows for
