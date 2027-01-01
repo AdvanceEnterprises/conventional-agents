@@ -52,7 +52,8 @@ under-declared plan fails later and louder.
 
 Human approval of FS-0057 was recorded by Joey Clark in the approval commit
 carrying the `Approved-By:` / `Approved-Artifacts:` trailers (commit
-d377ceed86a2c9ee0b74ef515e00cc56985633be, per ADR-0026). FS-0057 remains
+`8688c2f22ee364bf0875d58e3d57050f2434eaee` ("docs: record human approval of
+FS-0057 and PLAN-0061, PR #259"), per ADR-0026). FS-0057 remains
 `approved`; that approval is provisional while this PR is unmerged and
 authorizes implementation only on this branch.
 
@@ -166,7 +167,8 @@ re-carriage of the prior one):
 4. Record the approval: flip this plan back to `approved`, set `approved_by:`,
    and commit with `Approved-By:` / `Approved-Artifacts:` trailers per ADR-0026.
    (FS-0057's `approved` status from the recorded approval at
-   d377ceed86a2c9ee0b74ef515e00cc56985633be stands and is not re-flipped.)
+   `8688c2f22ee364bf0875d58e3d57050f2434eaee` ("docs: record human approval of
+FS-0057 and PLAN-0061, PR #259") stands and is not re-flipped.)
 
 After approval, in the follow-up change:
 
