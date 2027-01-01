@@ -714,7 +714,8 @@ the refs before invoking either entry point; the script itself never fetches.
 The workflow sets `CA_REPO_DIRS` to the runner
 workspace only — a CI runner typically holds one checkout, so the job is the
 fail-closed enforcement point for the calling repository. A caller auditing
-multiple repositories sets `CA_REPO_DIRS` to each repository root explicitly;
+multiple repositories sets `CA_REPO_DIRS` to the colon-separated list of each
+repository root explicitly;
 a maintenance job with several checkouts on disk configures the full set
 rather than relying on an implicit fleet default. Trigger paths: the job runs
 on any change matching the workflow's `paths:` (any governed doc,

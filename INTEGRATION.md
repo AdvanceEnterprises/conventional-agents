@@ -26,6 +26,9 @@ This document is the canonical source for how conventional-agents integrates wit
 
 ### Recommended: submodule + stub pattern
 
+`FRAMEWORK_REPO_URL` is optional: it defaults to the canonical framework
+repository and only needs to be set when vendoring a fork or mirror.
+
 ```bash
 # 1) Add submodule
 git submodule add "${FRAMEWORK_REPO_URL:-https://github.com/AdvanceEnterprises/conventional-agents.git}" vendor/conventional-agents
