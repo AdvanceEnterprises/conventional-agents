@@ -366,8 +366,13 @@ jobs:
           #   --without-bash-malloc is required, not cosmetic: the 3.2 build
           #     tooling assumes it, and the build fails when bash's bundled
           #     malloc is compiled against a modern libc.
+          #   CFLAGS="-g -O0" is explicit (round B): the configure default
+          #     (-g -O2) optimizes the 3.2 sources, which buys nothing for an
+          #     audit job — unoptimized builds are faster to produce and give
+          #     faithful line info if a build ever needs debugging.
           CC="gcc -std=gnu89 \
             -Wno-error=implicit-function-declaration -Wno-error=implicit-int" \
+            CFLAGS="-g -O0" \
             ./configure --disable-nls --without-bash-malloc
           make -j2
           # Pin the exact patchlevel: 3.2.x before .57 is not the audit target.
@@ -393,6 +398,22 @@ jobs:
             test/FS-0040/claim-audit-rename.bats \
             test/FS-0041/status-vs-delivery.bats \
             test/FS-0022/bash32-compat.bats
+      - name: Enforce no-skip on the Bash 3.2 suite
+        run: |
+          # Postcondition (FS-0049; round B): a SKIP in the bash32 suite must
+          # fail this job. The local opt-out — no CA_BASH32, so the suite
+          # skips with rc=0 — remains valid for a human's machine, but CI has
+          # the binary (built above): "ok … # skip" here means the 3.2
+          # coverage silently vanished (typically the CA_BASH32 export above
+          # was dropped), and the run must not read as a pass.
+          export CA_BASH32=/tmp/bash-3.2.57/bash
+          bats test/FS-0022/bash32-compat.bats | tee /tmp/bash32-suite.log
+          if grep -q 'no Bash 3.2 binary available' /tmp/bash32-suite.log; then
+            echo "::error::bash32 suite reported a skip; Bash 3.2 coverage is not optional in CI"
+            exit 1
+          fi
+          echoes=$(grep -c '^ok' /tmp/bash32-suite.log)
+          echo "bash32 suite: ${echoes} tests ran under Bash $(/tmp/bash-3.2.57/bash -c 'echo $BASH_VERSION'), 0 skips"
 
   validation:
     # FS-0039 / issue #132: the hermetic local validation contract is the
