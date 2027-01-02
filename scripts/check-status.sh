@@ -466,6 +466,36 @@ check_readme_sync() {
 check_readme_sync "$FS_README"   "$FS_DIR"   "FS"
 check_readme_sync "$PLAN_README" "$PLAN_DIR" "PLAN"
 
+# --- rule 2a: index ordering (FS-0048 SC-6) -----------------------------------
+
+# FS-0048 SC-6 requires a runtime ordering validation over the FS and PLAN
+# index tables: each must list its rows in ascending numeric-ID order, so a
+# swapped or out-of-order pair is caught rather than silently read past.
+# Leading zeros in the ID (per the FS/PLAN naming convention) are stripped
+# before the numeric compare; `$((10#...))` also keeps IDs like `0009` from
+# being read as octal. The ADR index is deliberately out of scope: FS-0048
+# SC-6 specifies the FS and PLAN tables only, and PLAN-0054 documents the
+# rule in the FS and PLAN index READMEs.
+
+check_index_order() {
+  local readme="$1" prefix="$2"
+  local last=-1 id
+  while IFS= read -r row; do
+    id="$(echo "$row" | grep -oE "${prefix}-[0-9]+" | head -1)"
+    [ -n "$id" ] || continue
+    id=$((10#${id#"$prefix"-}))
+    if [ "$id" -le "$last" ]; then
+      echo "ERROR: $(basename "$readme") index is not in ascending numeric-ID order: '${prefix}-$id' follows a row with ID number $last (FS-0048 SC-6)."
+      errors=$((errors+1))
+      return
+    fi
+    last="$id"
+  done < <(grep -E "^\\| ${prefix}-[0-9]+" "$readme")
+}
+
+check_index_order "$FS_README"   "FS"
+check_index_order "$PLAN_README" "PLAN"
+
 # --- rule 2b: README index row uniqueness (issue #273) -----------------------
 #
 # Rule 2 reads only the FIRST row per ID and rule 5 checks each row's own
@@ -1317,6 +1347,40 @@ while IFS= read -r doc; do
     errors=$((errors+1))
   done < <(extract_doc_refs "$doc" | sort -u)
 done < <(git -C "$REPO_ROOT" ls-files '*.md')
+
+# --- rule 9: framework version markers agree with package.json (FS-0048 / issue #212) --
+#
+# The framework ships version markers in multiple exported-surface documents.
+# package.json is the authoritative source; README.md, AGENTS.md, and
+# INTEGRATION.md are display markers and must match it. Only run this in
+# self-check: a consumer repository has its own package.json and its own
+# version story.
+if is_self_check; then
+  pkg_version="$(grep -E '^[[:space:]]*"version":' "$REPO_ROOT/package.json" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+  if [ -z "$pkg_version" ]; then
+    echo "ERROR: could not extract version from package.json (FS-0048)."
+    errors=$((errors+1))
+  else
+    for doc in README.md AGENTS.md INTEGRATION.md; do
+      doc_version=""
+      case "$doc" in
+        README.md|AGENTS.md)
+          doc_version="$(grep -E 'Framework Version:' "$REPO_ROOT/$doc" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+          ;;
+        INTEGRATION.md)
+          doc_version="$(grep -E '^Version:' "$REPO_ROOT/$doc" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')"
+          ;;
+      esac
+      if [ -z "$doc_version" ]; then
+        echo "ERROR: $doc does not declare a framework version marker (FS-0048)."
+        errors=$((errors+1))
+      elif [ "$doc_version" != "$pkg_version" ]; then
+        echo "ERROR: $doc version $doc_version disagrees with package.json version $pkg_version (FS-0048)."
+        errors=$((errors+1))
+      fi
+    done
+  fi
+fi
 
 # --- result ------------------------------------------------------------------
 

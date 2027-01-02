@@ -195,6 +195,15 @@ target names a repository, not a directory within one.
 2. **FS and PLAN README index sync.** Every FS/PLAN file has a row in its
    directory's `README.md`, and the row's status matches the file's
    front-matter `status:`. (Original check; preserved.)
+   2a. **FS and PLAN index numeric ordering** (`FS-0048` SC-6). Each of the
+   two index tables must list its rows in ascending numeric-ID order; a
+   swapped or out-of-order pair fails, so an out-of-order row is caught by
+   the gate rather than silently read past. Leading zeros in the ID are
+   stripped before the numeric compare (`$((10#...))` keeps `0009` from
+   reading as octal). Scope is exactly the FS and PLAN tables — the way
+   PLAN-0054 documents the rule in those READMEs. The ADR index is
+   deliberately out of scope, and swapping two ADR rows does not trip this
+   gate.
 2b. **Index row uniqueness** (issue #273). In `docs/specifications/README.md`,
    `docs/change-plans/README.md`, and `docs/decisions/README.md`, no governed
    ID (`FS-`, `PLAN-`, `ADR-`) may appear in more than one index row. Rules 2
@@ -344,6 +353,16 @@ target names a repository, not a directory within one.
 
    A failure means a reader following the document looks for a file that is
    not there. Fix the reference, not the check.
+9. **Framework version markers agree with `package.json`** (`FS-0048`).
+   `package.json` is the single authoritative framework version. The display
+   markers in `README.md` and `AGENTS.md` (a `Framework Version:` line) and
+   `INTEGRATION.md` (a `Version:` line) must each declare a version and must
+   match it; a missing marker or a disagreeing one fails.
+
+   This rule runs in **self-check only** — the run where the framework checks
+   itself against its own root. A consumer repository has its own
+   `package.json` and its own version story, so the rule is skipped there
+   rather than comparing the framework's docs against the host's metadata.
 
 **What it does NOT check.**
 
@@ -477,6 +496,14 @@ per `FS-0027`: every governed doc under `workflows/` and `guidelines/**`
 (excluding `**/README.md` index files) must carry an `updated: YYYY-MM-DD`
 front-matter field, and docs whose `updated:` date exceeds the staleness
 threshold are reported as candidates for refresh or `status: stale` marking.
+In self-check mode only (`REPO_ROOT` = the framework's own root), the gate also
+covers `docs/decisions/*.md` per `FS-0048` SC-2; the freshness policy of
+consumer-repository docs is out of scope per `FS-0048`, so a vendored copy never
+scans a host's specification, change-plan, or ADR directories and never
+hard-fails a consumer repository for docs lacking `updated:`. Diagnostics cite
+the rule that governs each directory: `FS-0027` rule 1 for `workflows/` and
+`guidelines/`, `FS-0048` SC-2 for `docs/decisions/`, and no citation for any
+directory without an approved governing rule.
 
 Two rules:
 
