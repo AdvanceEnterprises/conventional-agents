@@ -117,6 +117,21 @@ For this project (a documentation/standards kit), semver follows the
   boundary, grandfathers earlier history, fails closed on unreadable commit
   timestamps, and never rewrites old commits. Document statuses remain
   `approved` until a human reconciliation PR advances them (tracked by #187).
+- **FS-0043 cron attribution now reports a per-repository `DIGEST` line
+  (PR #254, issue #187).** The boundary-aware check in
+  `scripts/cross-repo-lint.sh` emits one line per repository summarizing the
+  audited cron commits, marker misses, unreadable timestamps, grandfathered
+  history, exact-SHA exemptions, and active boundary. This makes the audit
+  result visible without scanning per-commit `INFO` lines. It resolves the
+  remaining digest-count item from issue #187 without changing the ADR-0021
+  boundary or grandfathering semantics; `scripts/README.md` documents the
+  output, the FS-0043 fixtures assert it, and SC-9 pins the line shape and
+  partition invariant. The marker outcomes partition the audited set
+  (`audited = missing + unreadable timestamp + grandfathered + exempt +
+  marker-ok`): a missing or unreachable trailer counts as missing unless an
+  exact-SHA exemption covers the marker miss, and unreadable timestamps have
+  their own bucket. `marker-ok` means the marker is present; structural trailer
+  errors remain reported by `BAD` diagnostics and the aggregate failure count.
 - **FS-0040 now includes the #186 citation-drift complement.** The governed-ID
   audit package covers local duplicate detection, cross-PR claim collisions,
   and stale citations of retired IDs when an open PR exposes the corresponding

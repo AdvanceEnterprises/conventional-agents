@@ -597,4 +597,7 @@ Agent-Attribution: actor=hermes-agent; model=test/model; role=Implementer; sessi
   [ "$status" -eq 0 ]
   [[ "$output" == *"cron boundary NOT configured"* ]]
   [[ "$output" != *"cron boundary enforced"* ]]
+  # SC-8 suppression clause: with no cron identity configured the digest line
+  # is suppressed entirely.
+  [[ "$output" != *"DIGEST"* ]]
 }

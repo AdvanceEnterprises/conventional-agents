@@ -591,7 +591,22 @@ repository set:
    grandfathered and are not rewritten, and a post-boundary commit that already
    landed non-conforming is reported as `EXEMPT` only when its exact SHA is
    recorded in the audited repo's exemption ledger (see **Recorded
-   exemptions**).
+   exemptions**). The check emits a per-repository digest line summarizing
+   how many cron commits were audited, how many are missing `mode=autonomous`,
+   how many have an unreadable committer timestamp, how many were grandfathered,
+   and how many were explicitly exempted (issue #187). The marker outcomes
+   partition the audited set: `audited = missing + unreadable timestamp +
+   grandfathered + exempt + marker-ok`. The missing bucket includes commits
+   with no trailer or one Git's trailer parser cannot reach; the unreadable-
+   timestamp bucket is separate because the boundary could not be evaluated.
+   `marker-ok` means the terminal marker was present, not that the rest of the
+   trailer passed format validation. Structural failures remain reported by
+   their per-commit `BAD` lines and the aggregate failure count; a malformed
+   trailer is also counted as missing when its post-boundary marker check fails,
+   unless its exact SHA is explicitly exempted. The digest is therefore not a
+   complete failure count. Consumers should anchor negative assertions on the
+   per-commit `BAD`/`INFO` lines rather than bare tokens: the digest line embeds
+   the literals `mode=autonomous`, `grandfathered`, and `unreadable timestamp`.
 2. **README index consistency** — every governed doc under `docs/decisions/`,
    `docs/specifications/`, and `docs/change-plans/` appears in its
    `README.md` index.
@@ -635,8 +650,10 @@ to set `CA_REPO_DIRS` or `CA_TARGET_REPO`, never a silent pass.
   Only applies when the ref resolves in the repo being linted.
 - `CRON_ATTRIBUTION_BOUNDARY` — adoption boundary as UTC ISO-8601
   (`YYYY-MM-DDTHH:MM:SSZ`) or epoch seconds. Default
-  `2026-10-03T00:00:00Z`; equality is grandfathered. An invalid value is a
-  hard failure.
+  `2026-10-03T00:00:00Z`; equality is grandfathered. The digest line prints
+  the boundary in canonical UTC ISO-8601 form — an epoch-second value is
+  normalized back to ISO in the emitted output while the configured raw
+  epoch remains the comparison input. An invalid value is a hard failure.
 - `AGENT_EMAILS` — space-separated actor emails that must carry an
   `Agent-Attribution:` trailer. Empty by default: an instance configures its
   own actor aliases explicitly. An attribution run with both allowlists empty

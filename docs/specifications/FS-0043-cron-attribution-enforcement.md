@@ -123,6 +123,21 @@ ends with `mode=autonomous`.
   (`EXEMPT`), the per-repo `OK` line states how many exemptions carried it, and
   the run emits an `EXEMPT: N …` summary — a green audit never conceals that it
   was carried by a record rather than by conformance.
+- **SC-9 — the digest line is a stable, partitional output contract.** When
+  cron identities are configured, the audit emits one line per repository of
+  the form `DIGEST <repo>: cron attribution — <n> audited, <n> missing
+  mode=autonomous, <n> unreadable timestamp, <n> grandfathered, <n> exempt
+  (boundary: <ISO-8601>)`. The marker outcomes partition the audited set exactly
+  (`audited = missing + unreadable + grandfathered + exempt + marker-ok`):
+  each audited commit occupies one bucket; a post-boundary commit without the
+  terminal marker lands in `missing` unless the exact-SHA ledger reconciles it
+  to `exempt`, and unreadable timestamps have their own bucket. `marker-ok`
+  means the terminal marker was present, not that the rest of the trailer passed
+  format validation. The line summarizes the cron-attribution marker rule only;
+  structural trailer-format failures remain reported by the per-commit `BAD`
+  lines and the aggregate failure count (SC-6), even if a marker-bearing
+  malformed trailer falls in the marker-ok remainder. The line is suppressed
+  when no cron identity is configured.
 
 ## Edge Cases
 
