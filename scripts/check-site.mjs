@@ -92,6 +92,14 @@ function runBuild() {
     );
     process.exit(1);
   }
+  // Eleventy merges new output into an existing directory rather than
+  // replacing it, so a reused workspace could publish a stale artifact from a
+  // previous build (e.g. a page whose source route was removed). The build
+  // output is removed before the generator runs, so the validated tree can
+  // only be what THIS build produced. The canonical output dir is
+  // site/_site (eleventy.config.js: output: "_site").
+  const buildOutput = path.join(SITE_DIR, "_site");
+  fs.rmSync(buildOutput, { recursive: true, force: true });
   try {
     execFileSync(bin, ["--quiet"], { cwd: SITE_DIR, stdio: "inherit" });
   } catch (error) {

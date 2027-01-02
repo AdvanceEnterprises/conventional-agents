@@ -127,6 +127,20 @@ reference/index.html"
   [ "$status" -eq 0 ]
 }
 
+@test "test_fs59__rebuild_cleans_stale_output" {
+  # Round-B regression (CA #281): Eleventy merges new output into an existing
+  # output directory rather than replacing it, so a reused workspace could
+  # publish a stale artifact from a previous build (for example a page whose
+  # source route was removed). check-site.mjs must remove the build output
+  # before regenerating, so the validated tree is only what this build made.
+  printf '<html lang="en"><head><title>stale</title></head><body>stale</body></html>' \
+    > "$SITE_OUT/adopt/index.html.stale-tmp"
+  run npm run -s site:check
+  echo "$output" >&2
+  [ "$status" -eq 0 ]
+  [ ! -e "$SITE_OUT/adopt/index.html.stale-tmp" ]
+}
+
 @test "test_sc_9__no_retired_private_publication_apparatus" {
   run grep -rIl -e 'reviewed_source_digest' -e 'reviewed-source-digest' -e 'content-manifest' \
     "$REPO_ROOT/site" "$REPO_ROOT/scripts/check-site.mjs" \
