@@ -13,6 +13,20 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Added
 
+- **`FS-0059` / `PLAN-0064` (approved): public GitHub Pages project website.**
+  Adds an Eleventy site under `site/` that renders the repository's own public
+  Markdown (`README.md`, `INTEGRATION.md`, and the three governed indexes) into
+  four static routes under the `/conventional-agents/` project path, a
+  repository-local `site:check` validator for the exact output set and internal
+  links, and `.github/workflows/pages.yml` (every pull request builds and uploads
+  the Pages artifact; only a push to `trunk` deploys, through the `github-pages`
+  environment). Consumer impact: `site:check` joins the documented `scripts/`
+  command surface, and the validator is a repository-local gate — a consuming
+  repository that vendors `scripts/` receives the file but is not obliged to run
+  it. No retired private-derivative digest or curated-source layer is
+  reintroduced, and the package changes no repository visibility, Pages setting,
+  branch protection, or deployed site.
+
 #### FS-0055: Re-approval diagnostics for amended PLANs
 
 - Consumers running `scripts/check-status.sh` now receive a failure when a
