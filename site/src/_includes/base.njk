@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title }} · conventional-agents</title>
+    <meta name="description" content="{{ description }}">
+    <link rel="stylesheet" href="{{ site.basePath }}assets/site.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <a class="site-brand" href="{{ site.basePath }}">conventional-agents</a>
+      <nav class="site-nav" aria-label="Project site">
+        <ul>
+          <li><a href="{{ site.basePath }}"{% if page.url == "/" %} aria-current="page"{% endif %}>Overview</a></li>
+          <li><a href="{{ site.basePath }}adopt/"{% if page.url == "/adopt/" %} aria-current="page"{% endif %}>Adopt</a></li>
+          <li><a href="{{ site.basePath }}reference/"{% if page.url == "/reference/" %} aria-current="page"{% endif %}>Reference</a></li>
+        </ul>
+      </nav>
+    </header>
+    <main id="main" class="site-main">
+{{ content | safe }}
+    </main>
+    <footer class="site-footer">
+      <p>
+        Rendered at build time from the public
+        <a href="{{ site.repositoryUrl }}">conventional-agents</a> repository.
+        The repository documents are the source of truth; this site is a
+        presentation layer over them.
+      </p>
+    </footer>
+  </body>
+</html>
