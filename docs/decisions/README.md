@@ -267,3 +267,4 @@ If validation fails:
 | ADR-0048 | Worker and publisher credential separation | accepted |
 | ADR-0049 | Grant-based go signal for autonomous runs | accepted |
 | ADR-0050 | Re-approval flow for reviewer-feedback commits on approved PLANs | proposed |
+| ADR-0051 | CI source-builds GNU Bash 3.2.57 for the bash32 audit job | proposed |
