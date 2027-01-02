@@ -316,22 +316,39 @@ jobs:
 
   bash32-audit-compatibility:
     # Kimi's PR #206 review found Bash 3.2 empty-array regressions in the
-    # delivery and GitHub-binding audits. Exercise their fixtures with the
-    # macOS system Bash (3.2.57), not a newer Homebrew/tool Bash.
-    runs-on: macos-14
+    # delivery and GitHub-binding audits. Exercise their fixtures with a real
+    # GNU Bash 3.2.57 build — the audit's point is the 3.2 parser, not macOS
+    # (issue #264 option 2). The job previously used the macOS system Bash
+    # (also 3.2.57), but the org's plan cannot schedule the `macos-14` pool:
+    # the job failed in ~1 s with "configuration 'macos-14-arm64-us-default'
+    # is not supported" on every PR and produced zero signal. The Linux build
+    # was validated locally (hades-02, 2027-01-02): all three suites pass
+    # under a GNU 3.2.57 source build with gnu89 compiler flags.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - name: Install bats and jq
-        run: brew install bats-core jq
-      - name: Confirm system Bash version
-        run: /bin/bash -c '[[ ${BASH_VERSINFO[0]} -eq 3 && ${BASH_VERSINFO[1]} -eq 2 ]]'
+      - name: Install bats, jq and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bats jq gcc make
+      - name: Build GNU Bash 3.2.57 from source
+        run: |
+          curl -fsSLo /tmp/bash-3.2.57.tar.gz \
+            https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
+          tar -xzf /tmp/bash-3.2.57.tar.gz -C /tmp
+          cd /tmp/bash-3.2.57
+          CC="gcc -std=gnu89 \
+            -Wno-error=implicit-function-declaration -Wno-error=implicit-int" \
+            ./configure --disable-nls --without-bash-malloc
+          make -j2
+          ./bash -c '[[ ${BASH_VERSINFO[0]} -eq 3 && ${BASH_VERSINFO[1]} -eq 2 ]]'
       - name: Run audit fixtures under Bash 3.2
         run: |
-          export PATH="/bin:/usr/bin:$PATH"
-          export BASH32_BIN=/bin/bash
+          export PATH="/tmp/bash-3.2.57:$PATH"
+          export BASH32_BIN=/tmp/bash-3.2.57/bash
           bats test/FS-0040/claim-audit-binding.bats \
             test/FS-0040/claim-audit-rename.bats \
             test/FS-0041/status-vs-delivery.bats
