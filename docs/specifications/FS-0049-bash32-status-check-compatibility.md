@@ -20,7 +20,7 @@ supersedes: []
 requires: [FS-0013, FS-0022]
 tags: [bash, compatibility, check-status, regression-testing]
 created: 2026-10-05
-updated: 2026-10-05
+updated: 2027-01-02
 ---
 <!--
 PARSING_HINTS:
@@ -72,6 +72,12 @@ to verify the documented compatibility floor.
 - Auditing or changing Bash compatibility of other scripts.
 - Treating a grep-only structural assertion as a substitute for running Bash
   3.2.
+
+This Non-Goal remains scoped to FS-0049's own opt-in test design — it keeps this
+spec from requiring a Bash 3.2 build on the default test path — and is not a
+repository-wide prohibition: the separate `bash32-audit-compatibility` CI job
+that source-builds Bash 3.2.57 is recorded in ADR-0051 and is likewise outside
+this spec's scope, including the workflow-matrix line under Out of Scope.
 
 ## Users / Stakeholders
 

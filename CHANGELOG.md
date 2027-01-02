@@ -499,6 +499,17 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Changed
 
+#### CI: the bash32 audit job source-builds GNU Bash 3.2.57 on Linux
+
+- **The `bash32-audit-compatibility` job runs again.** It moves from the
+  unschedulable `macos-14` pool to `ubuntu-latest`, builds GNU Bash 3.2.57 from
+  the hash-pinned official tarball, and runs the audit fixtures — plus
+  `test/FS-0022/bash32-compat.bats` with `CA_BASH32` exported — under the real
+  3.2 parser. About 100 s of build per run; the job is not among trunk's
+  required contexts, so this restores signal rather than adding a merge gate.
+  Recorded in ADR-0051; FS-0049's Non-Goal is scoped to that spec's opt-in
+  design.
+
 #### The repository is public — G9 cutover executed (C-25)
 
 - **Public flip complete.** The repo flipped public on 2026-10-24, and trunk

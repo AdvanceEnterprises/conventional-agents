@@ -316,25 +316,104 @@ jobs:
 
   bash32-audit-compatibility:
     # Kimi's PR #206 review found Bash 3.2 empty-array regressions in the
-    # delivery and GitHub-binding audits. Exercise their fixtures with the
-    # macOS system Bash (3.2.57), not a newer Homebrew/tool Bash.
-    runs-on: macos-14
+    # delivery and GitHub-binding audits. Exercise their fixtures with a real
+    # GNU Bash 3.2.57 build — the audit's point is the 3.2 parser, not macOS
+    # (issue #264 option 2; ADR-0051 records the CI source-build decision).
+    # The job previously used the macOS system Bash
+    # (also 3.2.57), but the org's plan cannot schedule the `macos-14` pool:
+    # the job failed in ~1 s with "configuration 'macos-14-arm64-us-default'
+    # is not supported" on every PR and produced zero signal. The Linux build
+    # was validated locally (hades-02, 2027-01-02): all three suites pass
+    # under a GNU 3.2.57 source build with gnu89 compiler flags. This job is
+    # NOT among trunk's required contexts: it restores audit signal, it does
+    # not gate merges (ADR-0051).
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
+          # Full history required once the bash32 suite runs here:
+          # test/FS-0022/bash32-compat.bats executes scripts/check-status.sh,
+          # whose ADR-0026 approval-provenance rule reads `git log` for the
+          # Approved-By: trailer. A shallow clone turns every approved PLAN into
+          # a false failure (same reason the check-status and test-bats jobs
+          # fetch full history).
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-      - name: Install bats and jq
-        run: brew install bats-core jq
-      - name: Confirm system Bash version
-        run: /bin/bash -c '[[ ${BASH_VERSINFO[0]} -eq 3 && ${BASH_VERSINFO[1]} -eq 2 ]]'
+      - name: Install bats, jq and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bats jq gcc make
+      - name: Build GNU Bash 3.2.57 from source
+        run: |
+          # The tarball is fetched and executed (configure/make run from it), so
+          # the sha256 pin is load-bearing, not decoration: it is what makes the
+          # source-build acceptable on a runner with no package for 3.2. Bump
+          # the hash whenever the version does.
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/bash-3.2.57.tar.gz \
+            https://ftp.gnu.org/gnu/bash/bash-3.2.57.tar.gz
+          echo "3fa9daf85ebf35068f090ce51283ddeeb3c75eb5bc70b1a4a7cb05868bfe06a4  /tmp/bash-3.2.57.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/bash-3.2.57.tar.gz -C /tmp
+          cd /tmp/bash-3.2.57
+          # Flag rationale (ADR-0051):
+          #   -std=gnu89 is the load-bearing flag. Modern GCC (14 on
+          #     ubuntu-latest) treats implicit-function-declaration and
+          #     implicit-int as hard errors; the 3.2 sources predate several
+          #     system-function prototypes, and gnu89 demotes those to warnings.
+          #   -Wno-error=implicit-function-declaration -Wno-error=implicit-int
+          #     are inert belt-and-braces under -std=gnu89 (the diagnostics are
+          #     already warnings); they only guard a future GCC default change.
+          #   --without-bash-malloc is required, not cosmetic: the 3.2 build
+          #     tooling assumes it, and the build fails when bash's bundled
+          #     malloc is compiled against a modern libc.
+          #   CFLAGS="-g -O0" is explicit (round B): the configure default
+          #     (-g -O2) optimizes the 3.2 sources, which buys nothing for an
+          #     audit job — unoptimized builds are faster to produce and give
+          #     faithful line info if a build ever needs debugging.
+          CC="gcc -std=gnu89 \
+            -Wno-error=implicit-function-declaration -Wno-error=implicit-int" \
+            CFLAGS="-g -O0" \
+            ./configure --disable-nls --without-bash-malloc
+          make -j2
+          # Pin the exact patchlevel: 3.2.x before .57 is not the audit target.
+          ./bash -c '[[ "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}" = "3.2.57" ]]'
       - name: Run audit fixtures under Bash 3.2
         run: |
-          export PATH="/bin:/usr/bin:$PATH"
-          export BASH32_BIN=/bin/bash
+          # Prepending the build tree to PATH ALSO makes the bats harness run
+          # under 3.2 — intentional: the harness's own array/parse behavior is
+          # part of what this audit exercises.
+          export PATH="/tmp/bash-3.2.57:$PATH"
+          export BASH32_BIN=/tmp/bash-3.2.57/bash
+          export CA_BASH32="$BASH32_BIN"
+          echo "BASH32_BIN: $BASH32_BIN"
+          "$BASH32_BIN" --version
+          # Pin the patchlevel here too, next to the run it governs.
+          "$BASH32_BIN" -c '[[ "${BASH_VERSINFO[2]}" = "57" ]]'
+          bats --version
+          # FS-0049: a skipped bash32 test is not success. CA_BASH32 is exported
+          # above, so test/FS-0022/bash32-compat.bats runs the real binary; if
+          # the export is ever dropped, the suite SKIPs and the log must be read
+          # as "no 3.2 coverage", never as a pass.
           bats test/FS-0040/claim-audit-binding.bats \
             test/FS-0040/claim-audit-rename.bats \
-            test/FS-0041/status-vs-delivery.bats
+            test/FS-0041/status-vs-delivery.bats \
+            test/FS-0022/bash32-compat.bats
+      - name: Enforce no-skip on the Bash 3.2 suite
+        run: |
+          # Postcondition (FS-0049; round B): a SKIP in the bash32 suite must
+          # fail this job. The local opt-out — no CA_BASH32, so the suite
+          # skips with rc=0 — remains valid for a human's machine, but CI has
+          # the binary (built above): "ok … # skip" here means the 3.2
+          # coverage silently vanished (typically the CA_BASH32 export above
+          # was dropped), and the run must not read as a pass.
+          export CA_BASH32=/tmp/bash-3.2.57/bash
+          bats test/FS-0022/bash32-compat.bats | tee /tmp/bash32-suite.log
+          if grep -q 'no Bash 3.2 binary available' /tmp/bash32-suite.log; then
+            echo "::error::bash32 suite reported a skip; Bash 3.2 coverage is not optional in CI"
+            exit 1
+          fi
+          echoes=$(grep -c '^ok' /tmp/bash32-suite.log)
+          echo "bash32 suite: ${echoes} tests ran under Bash $(/tmp/bash-3.2.57/bash -c 'echo $BASH_VERSION'), 0 skips"
 
   validation:
     # FS-0039 / issue #132: the hermetic local validation contract is the
