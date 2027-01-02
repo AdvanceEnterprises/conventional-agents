@@ -39,9 +39,12 @@ projects that already consume the framework keep their integration healthy.
 Use when the host repo wants baseline framework guidance and can read files in
 `vendor/`.
 
+`FRAMEWORK_REPO_URL` is optional: it defaults to the canonical framework
+repository and only needs to be set when vendoring a fork or mirror.
+
 ```bash
 cd /path/to/host-repo
-git submodule add https://github.com/AdvanceEnterprises/conventional-agents.git vendor/conventional-agents
+git submodule add "${FRAMEWORK_REPO_URL:-https://github.com/AdvanceEnterprises/conventional-agents.git}" vendor/conventional-agents
 git submodule update --init
 git add .gitmodules vendor/conventional-agents
 git commit -m "chore: add conventional-agents foundation layer"
@@ -136,7 +139,7 @@ conventions (tool boundaries, identity mappings, planning surface rules).
 
 ```bash
 cd /path/to/host-repo
-git submodule add https://github.com/AdvanceEnterprises/conventional-agents.git vendor/conventional-agents
+git submodule add "${FRAMEWORK_REPO_URL:-https://github.com/AdvanceEnterprises/conventional-agents.git}" vendor/conventional-agents
 git submodule add "https://github.com/<your-org>/<your-org>-conventions.git" "vendor/<your-org>-conventions"
 git submodule update --init
 git add .gitmodules vendor/conventional-agents "vendor/<your-org>-conventions"
@@ -193,7 +196,7 @@ If you use a consumer conventions repo, it must be vendored at the same level as
 `conventional-agents`, not inside it. Never rely on:
 
 ```text
-vendor/conventional-agents/docs/instances/tais-den/...
+vendor/<consumer-conventions>/vendor/conventional-agents/...
 ```
 
 See `ADR-0016`.

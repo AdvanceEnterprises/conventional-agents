@@ -3,9 +3,13 @@
 #
 # Checks:
 #   1. Agent-Attribution trailer format (FS-0017) across recent commits
+#      (anchored; fails closed on shallow clones that cannot resolve the anchor)
 #   2. README index consistency (all doc files referenced)
 #   3. FS/PLAN numbering validity within each repo (no duplicate IDs)
 #   4. Post-boundary cron attribution requires terminal mode=autonomous
+#      and emits a digest line summarizing cron-attribution coverage.
+#      Already-landed nonconforming commits are reported as EXEMPT only when
+#      an exact SHA is recorded in the audited repo's exemption ledger.
 #
 # Bash 3.2+ compatible (no associative arrays).
 #
@@ -25,6 +29,10 @@
 #                      Default: 2026-10-03T00:00:00Z (the adoption boundary).
 #   CRON_AGENT_EMAILS — space-separated unattended actor emails. Empty by
 #                      default; set explicitly to enable attribution checks.
+#   CA_ATTRIBUTION_EXEMPTIONS — path to a recorded-exemption ledger for the
+#                      terminal mode=autonomous rule. Default: the audited
+#                      repo's .github/agent-attribution-exemptions.tsv. A
+#                      named path that does not exist fails closed.
 #   CA_SKIP_ATTRIBUTION — set to 1 to skip the attribution check entirely
 #                      when the allowlists are unconfigured; the run reports
 #                      SKIP, never "enforced".
@@ -137,6 +145,119 @@ if ! CRON_BOUNDARY_EPOCH="$(_parse_cron_boundary "$CRON_ATTRIBUTION_BOUNDARY")";
   exit 1
 fi
 
+# ── recorded exemptions for the cron-boundary rule (FS-0043 SC-8) ────────────
+# A post-boundary cron commit that ALREADY LANDED without the terminal marker
+# cannot be repaired here: rewriting the commit falsifies the audit record, and
+# FS-0043's non-goals plus workflows/git-and-gh-conventions.md forbid editing
+# trailers retroactively ("the trailer is the audit record"). The reconciliation
+# is an explicit, reviewed ledger of exact commit SHAs, each carrying its own
+# evidence. The rule keeps enforcing for every other commit, and an exempted
+# commit is still REPORTED (never silently absorbed into a green run).
+#
+# Resolution, per audited repository:
+#   1. CA_ATTRIBUTION_EXEMPTIONS — explicit path, one ledger for every repo.
+#      A named ledger that does not exist fails closed: the caller's recorded
+#      evidence went missing, which must not read as "no exemptions".
+#   2. <repo>/.github/agent-attribution-exemptions.tsv — the default. The ledger
+#      lives beside the history it describes, so a consumer carries its own and
+#      a multi-repo sweep never cross-applies another repo's exemptions.
+#   3. neither present — no exemptions, exactly the pre-ledger behavior.
+# Line format: <40-hex sha><TAB><YYYY-MM-DD recorded><TAB><evidence>
+# `#` comments and blank lines are ignored. Anything else is a hard failure.
+#
+# Scope is deliberately narrow: only the terminal-mode=autonomous rule (SC-1) is
+# exemptible. A missing, malformed, or wrongly formatted trailer is never
+# covered — those remedies are "write it" and "move it", not "record it".
+CA_ATTRIBUTION_EXEMPTIONS="${CA_ATTRIBUTION_EXEMPTIONS:-}"
+_EX_SHA=()
+_EX_DATE=()
+_EX_REASON=()
+
+# Load one repository's ledger into the _EX_* globals. Called per repo, after the
+# repo is known to exist; a malformed entry records an error (fail closed) and is
+# skipped, so the rest of the ledger still reports accurately.
+_load_attribution_exemptions() {
+  local repo="$1" name="$2" path line sha date reason lineno=0
+  _EX_SHA=()
+  _EX_DATE=()
+  _EX_REASON=()
+  if [ -n "$CA_ATTRIBUTION_EXEMPTIONS" ]; then
+    path="$CA_ATTRIBUTION_EXEMPTIONS"
+    if [ ! -f "$path" ]; then
+      err "$name: CA_ATTRIBUTION_EXEMPTIONS names '$path', which does not exist — a named exemption ledger fails closed rather than silently exempting nothing"
+      return 0
+    fi
+  else
+    path="$repo/.github/agent-attribution-exemptions.tsv"
+    [ -f "$path" ] || return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    lineno=$((lineno + 1))
+    case "$line" in
+      ''|'#'*) continue ;;
+    esac
+    # Tab-separated; the evidence field is free text and keeps embedded spaces.
+    sha=""
+    date=""
+    reason=""
+    IFS=$'\t' read -r sha date reason <<<"$line"
+    if ! printf '%s\n' "$sha" | grep -qE '^[0-9a-f]{40}$'; then
+      err "$name: exemption ledger $path line $lineno — first field must be a full 40-character lowercase commit SHA (got '${sha}')"
+      continue
+    fi
+    if ! printf '%s\n' "$date" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+      err "$name: exemption ledger $path line $lineno — second field must be the recorded date as YYYY-MM-DD (got '${date}')"
+      continue
+    fi
+    if [ -z "$(printf '%s' "$reason" | tr -d '[:space:]')" ]; then
+      err "$name: exemption ledger $path line $lineno — third field must record the evidence for the exemption"
+      continue
+    fi
+    _EX_SHA+=("$sha")
+    _EX_DATE+=("$date")
+    _EX_REASON+=("$reason")
+  done <"$path"
+}
+
+# Echo the index of a matching exemption, or fail. Exact-SHA match only: a short
+# prefix would let a typo silently excuse a different commit.
+_exemption_index() {
+  local sha="$1" i=0
+  while [ "$i" -lt "${#_EX_SHA[@]}" ]; do
+    if [ "${_EX_SHA[$i]}" = "$sha" ]; then
+      printf '%s\n' "$i"
+      return 0
+    fi
+    i=$((i + 1))
+  done
+  return 1
+}
+# Canonical display form of the boundary (PR #254 round-B review): the FS-0043
+# digest suffix pins the shape `boundary: <ISO-8601>`, so when an epoch-second
+# value was configured, the emitted output normalizes it back to UTC ISO while
+# the raw configured value remains the comparison input (CRON_BOUNDARY_EPOCH).
+_epoch_to_iso() {
+  local iso=""
+  iso="$(date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
+  if [ -z "$iso" ]; then
+    iso="$(date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
+  fi
+  printf '%s' "$iso"
+}
+CRON_BOUNDARY_DISPLAY="$CRON_ATTRIBUTION_BOUNDARY"
+if printf '%s\n' "$CRON_ATTRIBUTION_BOUNDARY" | grep -qE '^[0-9]+$'; then
+  _iso="$(_epoch_to_iso "$CRON_ATTRIBUTION_BOUNDARY")"
+  if printf '%s\n' "$_iso" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+    CRON_BOUNDARY_DISPLAY="$_iso"
+  else
+    # SC-5: an all-digit value `date` cannot represent (e.g. a number past
+    # the range of `date -d @N`) must fail loudly here, before any audit
+    # output; SC-8 forbids emitting the raw numeric in the digest suffix.
+    echo "ERROR: invalid CRON_ATTRIBUTION_BOUNDARY '$CRON_ATTRIBUTION_BOUNDARY' — epoch value is not a representable date (out of range)" >&2
+    exit 1
+  fi
+fi
+
 # ── check 1: Agent-Attribution format ───────────────────────────────────────
 echo "─── check 1: Agent-Attribution trailer format (FS-0017) ───"
 # FS-0017: actor name is freeform (may contain parentheses, e.g.
@@ -171,10 +292,22 @@ CRON_AGENT_EMAILS="${CRON_AGENT_EMAILS:-}"
 # untagged consumer repos fall back to their ~20 window.
 ATTRIBUTION_MIN_ANCHOR="${ATTRIBUTION_MIN_ANCHOR:-v2.1.0}"
 TOTAL_BAD=0
+EXEMPT_TOTAL=0
 for REPO in "${REPOS[@]}"; do
   REPO_NAME="$(basename "$REPO")"
   if ! git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
     echo "  SKIP  $REPO_NAME (not a git repo)"
+    continue
+  fi
+
+  # Documented opt-out (FS-0047 SC-9, scripts/README.md). An instance with both
+  # allowlists unconfigured may set CA_SKIP_ATTRIBUTION=1, and the run must then
+  # report SKIP rather than any failure. Resolve it BEFORE range selection: the
+  # shallow-clone guard below is part of the attribution audit, so it must not
+  # turn an explicit opt-out into a hard failure on a repo that was never going
+  # to be audited (review round B, PR #255).
+  if [ -z "${AGENT_EMAILS}${CRON_AGENT_EMAILS}" ] && [ "${CA_SKIP_ATTRIBUTION:-0}" = "1" ]; then
+    echo "  SKIP  $REPO_NAME (attribution unconfigured; CA_SKIP_ATTRIBUTION=1 — cron boundary not enforced)"
     continue
   fi
 
@@ -193,23 +326,93 @@ for REPO in "${REPOS[@]}"; do
   if [ -n "${COMMIT_RANGE:-}" ]; then
     RANGE="$COMMIT_RANGE"
   else
-    _anchor="$(git -C "$REPO" describe --first-parent --tags --match 'v*' --abbrev=0 "origin/$DEFAULT_BRANCH" 2>/dev/null || true)"
+    # Issue #221: a shallow clone cannot perform the anchored audit that #141
+    # relies on, so shallow state is decided BEFORE anchor selection rather than
+    # only when no anchor resolves. A depth-limited clone still fetches the tags
+    # that point into its window, so `git describe` can return a recent release
+    # even though the floor (and the history behind it) is absent; anchoring
+    # there audits a truncated range and reports OK — the exact fail-open shape
+    # #221 was filed against. Fail closed whenever the clone is shallow and the
+    # floor does not resolve locally, independent of which other tags resolve.
+    _is_shallow="$(git -C "$REPO" rev-parse --is-shallow-repository 2>/dev/null || printf 'unknown')"
+    if [ "$_is_shallow" = "unknown" ]; then
+      err "$REPO_NAME: Git cannot determine whether the repository is shallow; the attribution audit cannot be anchored safely. Repair the checkout or set an explicit COMMIT_RANGE"
+      continue
+    fi
     _floor=""
     if [ -n "$ATTRIBUTION_MIN_ANCHOR" ] && git -C "$REPO" rev-parse --verify --quiet "$ATTRIBUTION_MIN_ANCHOR" >/dev/null 2>&1; then
       _floor="$ATTRIBUTION_MIN_ANCHOR"
     fi
+    if [ "$_is_shallow" = "true" ] && [ -z "$_floor" ]; then
+      err "$REPO_NAME: repository is shallow and the ATTRIBUTION_MIN_ANCHOR floor does not resolve locally — a release tag inside the fetched window would silently anchor the audit to a truncated range (issue #221). Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+      continue
+    fi
+    _anchor="$(git -C "$REPO" describe --first-parent --tags --match 'v*' --abbrev=0 "origin/$DEFAULT_BRANCH" 2>/dev/null || true)"
+    _range_bottom=""
     if [ -n "$_anchor" ] && [ -n "$_floor" ]; then
       if git -C "$REPO" merge-base --is-ancestor "$_anchor" "$_floor"; then
         RANGE="$_anchor..origin/$DEFAULT_BRANCH"
+        _range_bottom="$_anchor"
       else
         RANGE="$_floor..origin/$DEFAULT_BRANCH"
+        _range_bottom="$_floor"
       fi
     elif [ -n "$_anchor" ]; then
       RANGE="$_anchor..origin/$DEFAULT_BRANCH"
+      _range_bottom="$_anchor"
     elif [ -n "$_floor" ]; then
       RANGE="$_floor..origin/$DEFAULT_BRANCH"
+      _range_bottom="$_floor"
     else
+      # Reachable only on a non-shallow clone: the shallow case failed closed
+      # above, so the ~20 fallback can no longer hide truncated history.
       RANGE="origin/$DEFAULT_BRANCH~20..origin/$DEFAULT_BRANCH"
+    fi
+
+    # PR #255 review round B: resolving the floor is NOT proof the anchored
+    # history is complete. A shallow clone can fetch the floor tag as a
+    # detached boundary commit ('git fetch --depth 1 <remote> tag v2.1.0')
+    # while the clone's own shallow boundary still cuts the floor-to-head
+    # path — RANGE resolves, rev-list walks only the fetched window, and
+    # commits between the boundary and the floor are never visited, so a
+    # missing trailer below the boundary can yield OK (fail-open). Prove the
+    # path instead of trusting the resolved ref: every shallow-boundary
+    # commit must be at-or-below the RANGE bottom, i.e. merge-base must
+    # PROVE it an ancestor (through a cut it can only fail, so an
+    # unprovable boundary fails closed, and a boundary on a disconnected
+    # side branch that is not on the audited path is skipped). Explicit
+    # COMMIT_RANGE is the caller's declaration and is not gated here.
+    if [ "$_is_shallow" = "true" ] && [ -n "$_range_bottom" ]; then
+      _shallow_file="$(git -C "$REPO" rev-parse --path-format=absolute --git-path shallow 2>/dev/null || true)"
+      if [ -z "$_shallow_file" ]; then
+        case "$(git -C "$REPO" rev-parse --git-dir 2>/dev/null || true)" in
+          /*) _shallow_file="$(git -C "$REPO" rev-parse --git-dir)/shallow" ;;
+          *) _shallow_file="$REPO/$(git -C "$REPO" rev-parse --git-dir)/shallow" ;;
+        esac
+      fi
+      if [ ! -f "$_shallow_file" ]; then
+        err "$REPO_NAME: repository is shallow but the shallow-boundary file cannot be read — the completeness of the floor-to-head path cannot be proven. Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+        continue
+      fi
+      _boundary_path_cut=""
+      while IFS= read -r _boundary; do
+        [ -z "$_boundary" ] && continue
+        # On the audited path = reachable from origin/<default branch> yet not
+        # PROVABLY an ancestor of the range bottom. merge-base cannot walk
+        # through a shallow cut, so an unprovable boundary (cut ancestry, e.g.
+        # a disconnected floor fetch whose window boundary sits above it)
+        # fails closed; a boundary below the floor — at or older than it —
+        # proves ancestor and lets the anchored audit proceed.
+        if git -C "$REPO" merge-base --is-ancestor "$_boundary" "origin/$DEFAULT_BRANCH" >/dev/null 2>&1 &&
+           ! git -C "$REPO" merge-base --is-ancestor "$_boundary" "$_range_bottom" >/dev/null 2>&1; then
+          _boundary_path_cut="$_boundary"
+          break
+        fi
+      done < "$_shallow_file"
+      if [ -n "$_boundary_path_cut" ]; then
+        err "$REPO_NAME: shallow boundary <$_boundary_path_cut> lies between the anchored range bottom ($_range_bottom) and origin/$DEFAULT_BRANCH — commits between the boundary and the floor were never fetched, so the anchored audit would silently skip them (PR #255 review round B). Repair with 'git fetch --unshallow' or set an explicit COMMIT_RANGE that exists in the local clone"
+        continue
+      fi
     fi
   fi
 
@@ -230,16 +433,21 @@ for REPO in "${REPOS[@]}"; do
   BAD_COUNT=0
   MISSING_COUNT=0
   MALFORMED_COUNT=0
-  CRON_BAD_COUNT=0
+  # Cron-attribution marker outcomes partition the audited set exactly:
+  #   audited = missing mode=autonomous + unreadable timestamp
+  #             + grandfathered + exempt + marker-ok
+  # CRON_BAD_COUNT includes only the two failure buckets; exemptions are
+  # reported separately and do not turn an explicitly reconciled commit BAD.
+  CRON_MISSING_COUNT=0
+  CRON_UNREADABLE_COUNT=0
   CRON_GRANDFATHERED_COUNT=0
+  CRON_EXEMPT_COUNT=0
+  CRON_AUDITED_COUNT=0
   if [ -z "${AGENT_EMAILS}${CRON_AGENT_EMAILS}" ]; then
-    if [ "${CA_SKIP_ATTRIBUTION:-0}" = "1" ]; then
-      echo "  SKIP  $REPO_NAME (attribution unconfigured; CA_SKIP_ATTRIBUTION=1 — cron boundary not enforced)"
-      continue
-    fi
     err "$REPO_NAME: AGENT_EMAILS and CRON_AGENT_EMAILS are empty — attribution checks cannot run; set them explicitly, or set CA_SKIP_ATTRIBUTION=1 to skip"
     continue
   fi
+  _load_attribution_exemptions "$REPO" "$REPO_NAME"
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     COMMIT_HASH=$(echo "$line" | awk '{print $1}')
@@ -256,6 +464,9 @@ for REPO in "${REPOS[@]}"; do
     for _ce in $CRON_AGENT_EMAILS; do
       [ "$AUTHOR_EMAIL" = "$_ce" ] && _is_cron=true && break
     done
+    if $_is_cron; then
+      CRON_AUDITED_COUNT=$((CRON_AUDITED_COUNT + 1))
+    fi
 
     if [ -z "$RAW" ]; then
       # In-scope offenders so far were all reported as "missing". Two distinct
@@ -281,6 +492,13 @@ for REPO in "${REPOS[@]}"; do
           TOTAL_BAD=$((TOTAL_BAD + 1))
           echo "  BAD  $REPO_NAME <$COMMIT_HASH> missing Agent-Attribution trailer (agent-authored: $AUTHOR_EMAIL)"
         fi
+        if $_is_cron; then
+          # A cron commit with no trailer, or with one git's parser cannot
+          # reach, cannot end in the terminal marker: it fails the same rule
+          # the digest summarizes. Count it in the missing bucket so no
+          # failing cron commit hides in the implied "ok" remainder.
+          CRON_MISSING_COUNT=$((CRON_MISSING_COUNT + 1))
+        fi
       fi
     elif ! echo "$RAW" | grep -qE "$ATTRIBUTION_RE"; then
       BAD_COUNT=$((BAD_COUNT + 1))
@@ -300,29 +518,65 @@ for REPO in "${REPOS[@]}"; do
         # Fail closed: a cron commit whose timestamp cannot be read must not
         # be silently grandfathered by a failed `[` comparison (issue #144
         # review; the comparison below is numeric and needs a validated value).
-        CRON_BAD_COUNT=$((CRON_BAD_COUNT + 1))
+        # This is its own bucket: the marker was never evaluated, so reporting
+        # it as "missing mode=autonomous" would misdescribe a commit that
+        # carries the marker (issue #254 review).
+        CRON_UNREADABLE_COUNT=$((CRON_UNREADABLE_COUNT + 1))
         TOTAL_BAD=$((TOTAL_BAD + 1))
-        echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution timestamp unreadable (empty committer time) — cannot evaluate the boundary (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+        echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution timestamp unreadable (empty committer time) — cannot evaluate the boundary (boundary: $CRON_BOUNDARY_DISPLAY)"
       elif [ "$COMMIT_EPOCH" -gt "$CRON_BOUNDARY_EPOCH" ]; then
         if ! echo "$RAW" | grep -qE ';[[:space:]]*mode=autonomous$'; then
-          CRON_BAD_COUNT=$((CRON_BAD_COUNT + 1))
-          TOTAL_BAD=$((TOTAL_BAD + 1))
-          echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous (boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+          if _ex_idx="$(_exemption_index "$COMMIT_HASH")"; then
+            # Recorded, evidenced reconciliation of an already-landed commit —
+            # reported, never silent, and never a blanket excuse for a new one.
+            CRON_EXEMPT_COUNT=$((CRON_EXEMPT_COUNT + 1))
+            EXEMPT_TOTAL=$((EXEMPT_TOTAL + 1))
+            echo "  EXEMPT $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous — recorded ${_EX_DATE[$_ex_idx]}: ${_EX_REASON[$_ex_idx]}"
+          else
+            CRON_MISSING_COUNT=$((CRON_MISSING_COUNT + 1))
+            TOTAL_BAD=$((TOTAL_BAD + 1))
+            echo "  BAD  $REPO_NAME <$COMMIT_HASH> cron attribution missing terminal mode=autonomous (boundary: $CRON_BOUNDARY_DISPLAY)"
+          fi
         fi
       else
         CRON_GRANDFATHERED_COUNT=$((CRON_GRANDFATHERED_COUNT + 1))
-        echo "  INFO $REPO_NAME <$COMMIT_HASH> cron attribution grandfathered (commit timestamp: $COMMIT_EPOCH; boundary: $CRON_ATTRIBUTION_BOUNDARY)"
+        echo "  INFO $REPO_NAME <$COMMIT_HASH> cron attribution grandfathered (commit timestamp: $COMMIT_EPOCH; boundary: $CRON_BOUNDARY_DISPLAY)"
       fi
     fi
   done < <(git -C "$REPO" log --format="%H %s" "$RANGE" 2>/dev/null)
-  _cron_suffix="cron boundary enforced"
+  # Derived only from the two failure buckets — exempt, grandfathered, and
+  # marker-ok outcomes do not increment the failing count.
+  CRON_BAD_COUNT=$((CRON_MISSING_COUNT + CRON_UNREADABLE_COUNT))
+  _cron_suffix="cron boundary enforced (boundary: $CRON_BOUNDARY_DISPLAY)"
   [ -z "$CRON_AGENT_EMAILS" ] && _cron_suffix="cron boundary NOT configured (CRON_AGENT_EMAILS empty)"
   if [ "$BAD_COUNT" -eq 0 ] && [ "$MISSING_COUNT" -eq 0 ] && [ "$MALFORMED_COUNT" -eq 0 ] && [ "$CRON_BAD_COUNT" -eq 0 ]; then
-    echo "  OK   $REPO_NAME (all $RANGE commits have correct attribution format; $_cron_suffix)"
+    if [ "$CRON_EXEMPT_COUNT" -gt 0 ]; then
+      # A green run must never hide the fact that it was carried by recorded
+      # exemptions; the count is part of the result, not a footnote.
+      echo "  OK   $REPO_NAME (all $RANGE commits pass — $CRON_EXEMPT_COUNT recorded historical exemption(s) applied; $_cron_suffix)"
+    else
+      echo "  OK   $REPO_NAME (all $RANGE commits have correct attribution format; $_cron_suffix)"
+    fi
+  fi
+  # Issue #187 digest: one line summarizing cron-attribution marker coverage so
+  # the audit result is not buried in per-commit grandfathered INFO lines. The
+  # marker outcomes partition the audited set exactly:
+  #   audited = missing mode=autonomous + unreadable timestamp
+  #             + grandfathered + exempt + marker-ok
+  # Missing includes cron commits with no trailer or one git's parser cannot
+  # reach; unreadable timestamp is separate because the marker could not be
+  # evaluated. Exact-SHA exemptions are reported in their own bucket. The
+  # marker-ok remainder does not imply that the full trailer format passed —
+  # structural failures remain visible in the per-commit BAD lines and total.
+  if [ -n "$CRON_AGENT_EMAILS" ]; then
+    echo "  DIGEST $REPO_NAME: cron attribution — $CRON_AUDITED_COUNT audited, $CRON_MISSING_COUNT missing mode=autonomous, $CRON_UNREADABLE_COUNT unreadable timestamp, $CRON_GRANDFATHERED_COUNT grandfathered, $CRON_EXEMPT_COUNT exempt (boundary: $CRON_BOUNDARY_DISPLAY)"
   fi
 done
 if [ "$TOTAL_BAD" -gt 0 ]; then
   err "$TOTAL_BAD commit(s) with agent-attribution issues across repos"
+fi
+if [ "$EXEMPT_TOTAL" -gt 0 ]; then
+  echo "EXEMPT: $EXEMPT_TOTAL recorded historical exemption(s) applied — evidence lives in the audited repo's .github/agent-attribution-exemptions.tsv (override: CA_ATTRIBUTION_EXEMPTIONS). Exemptions are exact-SHA and cover only the terminal mode=autonomous rule."
 fi
 echo ""
 

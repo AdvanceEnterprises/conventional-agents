@@ -39,7 +39,7 @@ requires:
   - FS-0024
 tags: [github, binding, integrations, substrate, provisioning, ci, exported-surface]
 created: 2026-09-03
-updated: 2026-09-08
+updated: 2026-10-27
 ---
 <!--
 PARSING_HINTS:
@@ -238,8 +238,9 @@ capability mapping; this layer provides mechanisms it already names.
   under any flag this command provides.
 - **SC-17.** Given the shipped framework label set is inspected, then it contains exactly
   the `FS-0018` six and no organisation-specific label — `propagation`
-  specifically must not appear (`ADR-0032`). Consumer additions are supplied
-  through the documented extension input and are not compiled in.
+  specifically is excluded, following the same reasoning captured in the proposed
+  `ADR-0032`. Consumer additions are supplied through the documented extension input and
+  are not compiled in.
 
 ### `gh-board-audit.sh` — read-only drift report
 
@@ -273,7 +274,8 @@ capability mapping; this layer provides mechanisms it already names.
 - **SC-24.** Given any file under `integrations/github/ci-templates/` or
   `integrations/github/templates/`, when it is inspected, then it contains no
   organisation name, repository name, project number, node ID, field or option
-  ID, or secret value (`ADR-0032`).
+  ID, or secret value (following the same reasoning captured in the proposed
+  `ADR-0032`).
 - **SC-25.** Given any file under `integrations/github/`, when it is inspected, then it
   contains no `schedule:` trigger (`ADR-0037` §2).
 - **SC-26.** Given `ci-templates/submodule-checkout.yml`, when it is inspected, then its

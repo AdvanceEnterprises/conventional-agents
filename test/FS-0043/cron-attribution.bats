@@ -76,7 +76,37 @@ $(cron_trailer missing)" "post.txt"
 
   [ "$status" -ne 0 ]
   echo "$output" | grep -qF "cron attribution missing terminal mode=autonomous"
-  ! echo "$output" | grep -qF "grandfathered"
+  ! echo "$output" | grep -qF "cron attribution grandfathered"
+}
+
+@test "post-boundary cron digest reports missing marker count" {
+  local repo="$BATS_TEST_TMPDIR/post-boundary-digest"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "post.txt"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qE "DIGEST[[:space:]]+[^[:space:]]+:[[:space:]]*cron attribution"
+  # Anchored on the digest separator so a leading digit cannot satisfy the
+  # counts (e.g. "21 audited" must not match "1 audited").
+  echo "$output" | grep -qE "cron attribution — 1 audited, 1 missing mode=autonomous, 0 unreadable timestamp, 0 grandfathered, 0 exempt \\(boundary: $BOUNDARY\\)"
+}
+
+@test "cron commit with no trailer is counted as missing, not silently audited" {
+  local repo="$BATS_TEST_TMPDIR/no-trailer"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: cron commit with no trailer" "no-trailer.txt"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "missing Agent-Attribution trailer"
+  # A failing cron commit must land in a digest bucket: the marker outcomes
+  # partition as audited = missing + unreadable + grandfathered + exempt + marker-ok.
+  echo "$output" | grep -qE "cron attribution — 1 audited, 1 missing mode=autonomous, 0 unreadable timestamp, 0 grandfathered, 0 exempt \\(boundary: $BOUNDARY\\)"
 }
 
 @test "post-boundary cron commit with terminal marker passes" {
@@ -91,6 +121,8 @@ $(cron_trailer autonomous)" "pass.txt"
   [ "$status" -eq 0 ]
   echo "$output" | grep -qF "cron boundary enforced"
   ! echo "$output" | grep -qF "missing terminal mode=autonomous"
+  echo "$output" | grep -qE "DIGEST[[:space:]]+[^[:space:]]+:[[:space:]]*cron attribution"
+  echo "$output" | grep -qE "cron attribution — 1 audited, 0 missing mode=autonomous, 0 unreadable timestamp, 0 grandfathered, 0 exempt \\(boundary: $BOUNDARY\\)"
 }
 
 @test "mode marker in the middle of the trailer is not terminal" {
@@ -119,6 +151,41 @@ $(cron_trailer missing)" "old.txt"
   [ "$status" -eq 0 ]
   echo "$output" | grep -qF "cron attribution grandfathered"
   ! echo "$output" | grep -qF "missing terminal mode=autonomous"
+  echo "$output" | grep -qE "DIGEST[[:space:]]+[^[:space:]]+:[[:space:]]*cron attribution"
+  echo "$output" | grep -qE "cron attribution — 1 audited, 0 missing mode=autonomous, 0 unreadable timestamp, 1 grandfathered, 0 exempt \\(boundary: $BOUNDARY\\)"
+}
+
+@test "epoch boundary normalizes to ISO-8601 in the digest suffix" {
+  local repo="$BATS_TEST_TMPDIR/epoch-boundary-normalized"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: autonomous marker
+
+$(cron_trailer autonomous)" "epoch.txt"
+
+  # 1790985600 == 2026-10-03T00:00:00Z expressed in epoch seconds: the
+  # digest must never emit the raw configured epoch (PR #254 round B).
+  run_lint "$repo" 1790985600
+
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF "boundary: 2026-10-03T00:00:00Z"
+  ! echo "$output" | grep -qF "boundary: 1790985600"
+}
+
+@test "out-of-range epoch boundary fails closed instead of emitting the raw value" {
+  local repo="$BATS_TEST_TMPDIR/out-of-range-boundary"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: autonomous marker
+
+$(cron_trailer autonomous)" "epoch.txt"
+
+  # 999999999999999999 is all-digit but beyond what `date` can represent:
+  # SC-5 requires a loud failure and SC-8 forbids the raw numeric in the
+  # digest suffix (PR #254 round B).
+  run_lint "$repo" 999999999999999999
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "invalid CRON_ATTRIBUTION_BOUNDARY"
+  ! echo "$output" | grep -qF "boundary: 999999999999999999"
 }
 
 @test "interactive agent behavior is unchanged" {
@@ -181,7 +248,7 @@ $(cron_trailer missing)" "readonly.txt"
   build_repo "$repo"
   plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: unreadable timestamp
 
-$(cron_trailer missing)" "unreadable.txt"
+$(cron_trailer autonomous)" "unreadable.txt"
   local real_git
   real_git="$(command -v git)"
   mkdir -p "$fake_bin"
@@ -210,5 +277,127 @@ EOF
 
   [ "$status" -ne 0 ]
   echo "$output" | grep -qF "cron attribution timestamp unreadable"
-  ! echo "$output" | grep -qF "grandfathered"
+  ! echo "$output" | grep -qF "cron attribution grandfathered"
+  # The marker-bearing commit must NOT be reported as missing the marker; the
+  # fail-closed timestamp fault gets its own digest bucket (issue #254 review).
+  ! echo "$output" | grep -qE "cron attribution — 1 audited, 1 missing mode=autonomous"
+  echo "$output" | grep -qE "cron attribution — 1 audited, 0 missing mode=autonomous, 1 unreadable timestamp, 0 grandfathered, 0 exempt \\(boundary: $BOUNDARY\\)"
+}
+
+# --- recorded exemptions (SC-8) -------------------------------------------------
+# A post-boundary commit that already landed without the marker cannot be
+# repaired without rewriting the audit record, so it is reconciled by an exact
+# SHA in the audited repo's ledger. The rule keeps enforcing everywhere else, and
+# a green run carried by an exemption must say so.
+
+write_exemption() {
+  local repo="$1" sha="$2" date="${3:-2026-12-31}"
+  local reason="${4:-cron trailer lacks the terminal marker; landed before CI enforced FS-0043}"
+  mkdir -p "$repo/.github"
+  printf '%s\t%s\t%s\n' "$sha" "$date" "$reason" > \
+    "$repo/.github/agent-attribution-exemptions.tsv"
+}
+
+@test "a recorded exemption reconciles an already-landed post-boundary commit" {
+  local repo="$BATS_TEST_TMPDIR/exempted"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "exempt.txt"
+  write_exemption "$repo" "$(git -C "$repo" rev-parse HEAD)"
+
+  run_lint "$repo"
+
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF "EXEMPT "
+  echo "$output" | grep -qF "recorded 2026-12-31"
+  echo "$output" | grep -qF "1 recorded historical exemption(s) applied"
+  echo "$output" | grep -qE "cron attribution — 1 audited, 0 missing mode=autonomous, 0 unreadable timestamp, 0 grandfathered, 1 exempt \\(boundary: $BOUNDARY\\)"
+  ! echo "$output" | grep -qF "BAD  "
+}
+
+@test "an exemption for a different commit does not cover the offender" {
+  local repo="$BATS_TEST_TMPDIR/other-sha"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "other.txt"
+  # A real commit in the fixture that is NOT the offender.
+  write_exemption "$repo" "$(git -C "$repo" rev-parse HEAD~1)"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "cron attribution missing terminal mode=autonomous (boundary"
+  ! echo "$output" | grep -qF "EXEMPT "
+}
+
+@test "a malformed exemption ledger fails closed instead of exempting" {
+  local repo="$BATS_TEST_TMPDIR/malformed-ledger"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "malformed.txt"
+  mkdir -p "$repo/.github"
+  # Short SHA: an abbreviation could silently excuse a different commit.
+  printf '%s\t%s\t%s\n' "$(git -C "$repo" rev-parse --short HEAD)" "2026-12-31" \
+    "abbreviated sha must not be honoured" > \
+    "$repo/.github/agent-attribution-exemptions.tsv"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "first field must be a full 40-character lowercase commit SHA"
+  # The unreadable entry excuses nothing, so the offender is still reported.
+  echo "$output" | grep -qF "cron attribution missing terminal mode=autonomous (boundary"
+  ! echo "$output" | grep -qF "EXEMPT "
+}
+
+@test "an exemption never covers a missing Agent-Attribution trailer" {
+  local repo="$BATS_TEST_TMPDIR/exemption-cannot-cover-missing"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: no trailer at all" "missing.txt"
+  write_exemption "$repo" "$(git -C "$repo" rev-parse HEAD)"
+
+  run_lint "$repo"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "missing Agent-Attribution trailer"
+  ! echo "$output" | grep -qF "EXEMPT "
+}
+
+@test "CA_ATTRIBUTION_EXEMPTIONS overrides the per-repo ledger" {
+  local repo="$BATS_TEST_TMPDIR/override-ledger"
+  local ledger="$BATS_TEST_TMPDIR/override-exemptions.tsv"
+  build_repo "$repo"
+  plant_cron_commit "$repo" "2026-10-03T01:00:00Z" "feat: missing autonomous marker
+
+$(cron_trailer missing)" "override.txt"
+  printf '%s\t%s\t%s\n' "$(git -C "$repo" rev-parse HEAD)" "2026-12-31" \
+    "explicit ledger path" > "$ledger"
+  local range
+  range="$(git -C "$repo" rev-parse HEAD~1)..$(git -C "$repo" rev-parse HEAD)"
+
+  run env CA_TARGET_REPO="$repo" COMMIT_RANGE="$range" \
+    CRON_ATTRIBUTION_BOUNDARY="$BOUNDARY" CA_ATTRIBUTION_EXEMPTIONS="$ledger" \
+    bash "$LINT_SCRIPT"
+
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF "explicit ledger path"
+}
+
+@test "a named exemption ledger that does not exist fails closed" {
+  local repo="$BATS_TEST_TMPDIR/absent-ledger"
+  build_repo "$repo"
+  plant_human_commit "$repo" "human.txt"
+  local range
+  range="$(git -C "$repo" rev-parse HEAD~1)..$(git -C "$repo" rev-parse HEAD)"
+
+  run env CA_TARGET_REPO="$repo" COMMIT_RANGE="$range" \
+    CRON_ATTRIBUTION_BOUNDARY="$BOUNDARY" \
+    CA_ATTRIBUTION_EXEMPTIONS="$BATS_TEST_TMPDIR/definitely-absent.tsv" \
+    bash "$LINT_SCRIPT"
+
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "CA_ATTRIBUTION_EXEMPTIONS names"
 }

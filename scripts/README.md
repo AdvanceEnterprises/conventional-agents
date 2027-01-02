@@ -150,10 +150,10 @@ you haven't.
 
 This repository does not create a populated `config/gates.yml` for itself.
 `RESERVED_PATHS` and `EXPORTED_PREFIXES` remain hardcoded in `check-status.sh`
-for the self-check case. Per `ADR-0032`, a template repository carries no
-instance data, and this repository's own reserved paths and exported surface
-are exactly that — facts a second adopter's copy would have to change. The
-self-check path exists so this repository need not create that file.
+for the self-check case. Per the proposed `ADR-0032`, a template repository
+carries no instance data, and this repository's own reserved paths and exported
+surface are exactly that — facts a second adopter's copy would have to change.
+The self-check path exists so this repository need not create that file.
 
 `check-current-state.sh` never had the resolution defect — see its own section
 below — but accepts `CA_TARGET_REPO` too, for symmetry: a caller should not need
@@ -195,6 +195,21 @@ target names a repository, not a directory within one.
 2. **FS and PLAN README index sync.** Every FS/PLAN file has a row in its
    directory's `README.md`, and the row's status matches the file's
    front-matter `status:`. (Original check; preserved.)
+   2a. **FS and PLAN index numeric ordering** (`FS-0048` SC-6). Each of the
+   two index tables must list its rows in ascending numeric-ID order; a
+   swapped or out-of-order pair fails, so an out-of-order row is caught by
+   the gate rather than silently read past. Leading zeros in the ID are
+   stripped before the numeric compare (`$((10#...))` keeps `0009` from
+   reading as octal). Scope is exactly the FS and PLAN tables — the way
+   PLAN-0054 documents the rule in those READMEs. The ADR index is
+   deliberately out of scope, and swapping two ADR rows does not trip this
+   gate.
+2b. **Index row uniqueness** (issue #273). In `docs/specifications/README.md`,
+   `docs/change-plans/README.md`, and `docs/decisions/README.md`, no governed
+   ID (`FS-`, `PLAN-`, `ADR-`) may appear in more than one index row. Rules 2
+   and 4 read only the first matching row per ID, so a stale duplicate row
+   beside the current one passed silently; this rule fails on any ID with more
+   than one row.
 3. **ADR index consistency.** Every `docs/decisions/ADR-*.md` has a row in
    `docs/decisions/README.md`, and the row's H1 title and front-matter
    status match the file. The file is authoritative for both. Rows for
@@ -287,8 +302,8 @@ target names a repository, not a directory within one.
    line and exits zero (assuming no other failure), distinguishable in its
    output from having run the rule and found nothing to flag. This is also
    the correct, permanent state for a repository with no exported surface at
-   all — a pure instance-form repository per `ADR-0032` that nobody vendors,
-   the concrete case this rule's design was checked against.
+   all — a pure instance-form repository under the proposed `ADR-0032` that
+   nobody vendors, the concrete case this rule's design was checked against.
 8. **Referenced-path resolution** (`FS-0022` §1c, extended by `FS-0037`).
    Every path a current-state document names in backticks must resolve,
    relative to the repository root or the naming document's own directory.
@@ -338,6 +353,16 @@ target names a repository, not a directory within one.
 
    A failure means a reader following the document looks for a file that is
    not there. Fix the reference, not the check.
+9. **Framework version markers agree with `package.json`** (`FS-0048`).
+   `package.json` is the single authoritative framework version. The display
+   markers in `README.md` and `AGENTS.md` (a `Framework Version:` line) and
+   `INTEGRATION.md` (a `Version:` line) must each declare a version and must
+   match it; a missing marker or a disagreeing one fails.
+
+   This rule runs in **self-check only** — the run where the framework checks
+   itself against its own root. A consumer repository has its own
+   `package.json` and its own version story, so the rule is skipped there
+   rather than comparing the framework's docs against the host's metadata.
 
 **What it does NOT check.**
 
@@ -380,6 +405,36 @@ If you vendor this framework and run the check in CI, set `fetch-depth: 0` on
 your checkout (or the equivalent for your runner). The failure is loud rather
 than silent, but its message points at the PLANs rather than at the clone
 depth, which is the wrong place to start looking.
+
+**Bash 3.2 compatibility — the opt-in test.** The script header claims
+"Bash 3.2+" support because stock macOS ships Bash 3.2, and the claim is only
+*verified* when a 3.2 binary actually parsed and ran the gate.
+`test/FS-0049/bash32-compat.bats` (issue #214) is that check:
+
+```sh
+CA_BASH32=/path/to/bash-3.2 bats test/FS-0049/bash32-compat.bats
+```
+
+The binary is resolved `BASH32_BIN` → `CA_BASH32` → `bash-3.2` on `PATH`. Three
+outcomes are possible, and only one of them is evidence:
+
+- **Verified** — a binary reporting `BASH_VERSINFO` 3.2 parsed the script, ran
+  it from the repository root, and printed `All status checks passed.`. The
+  test prints the interpreter it used (`# using GNU bash, version 3.2.39...`),
+  so a CI log distinguishes the version that produced the result.
+- **Skipped** — no binary was supplied or found. The suite reports a visible
+  `skip` that names this opt-in. A skip is **not** a pass: nothing about Bash
+  3.2 was exercised, and no compatibility claim is supported by that run.
+- **Failed** — a supplied path is not executable, or the binary is not Bash 3.2.
+  A typo in `CA_BASH32` is an error rather than a skip (`FS-0049`), and a
+  Bash 5 binary cannot stand in as the 3.2 oracle: the test reads
+  `BASH_VERSINFO` and rejects anything but 3.2.
+
+The fixture also scans every tracked `.sh` file that advertises Bash 3.2
+compatibility for the substitution shape Bash 3.2's parser mis-closes — the
+`case` pattern's `)` closes `$(...)` early unless the pattern is parenthesized.
+That scan needs no 3.2 binary, so a host or runner without one still gets a
+structural guard; the real-shell tests are the ones that skip.
 
 **Performance.** ~7s on a clean tree. The script spawns `awk` per PLAN per
 `interfaces:` row and `grep -F` per ADR; this is acceptable for CI. A future
@@ -441,6 +496,14 @@ per `FS-0027`: every governed doc under `workflows/` and `guidelines/**`
 (excluding `**/README.md` index files) must carry an `updated: YYYY-MM-DD`
 front-matter field, and docs whose `updated:` date exceeds the staleness
 threshold are reported as candidates for refresh or `status: stale` marking.
+In self-check mode only (`REPO_ROOT` = the framework's own root), the gate also
+covers `docs/decisions/*.md` per `FS-0048` SC-2; the freshness policy of
+consumer-repository docs is out of scope per `FS-0048`, so a vendored copy never
+scans a host's specification, change-plan, or ADR directories and never
+hard-fails a consumer repository for docs lacking `updated:`. Diagnostics cite
+the rule that governs each directory: `FS-0027` rule 1 for `workflows/` and
+`guidelines/`, `FS-0048` SC-2 for `docs/decisions/`, and no citation for any
+directory without an approved governing rule.
 
 Two rules:
 
@@ -552,7 +615,25 @@ repository set:
    Configured cron identities are subject to the boundary-aware ADR-0021 rule:
    after `CRON_ATTRIBUTION_BOUNDARY` their parsed trailer must end in
    `mode=autonomous`; commits at or before the boundary are reported as
-   grandfathered and are not rewritten.
+   grandfathered and are not rewritten, and a post-boundary commit that already
+   landed non-conforming is reported as `EXEMPT` only when its exact SHA is
+   recorded in the audited repo's exemption ledger (see **Recorded
+   exemptions**). The check emits a per-repository digest line summarizing
+   how many cron commits were audited, how many are missing `mode=autonomous`,
+   how many have an unreadable committer timestamp, how many were grandfathered,
+   and how many were explicitly exempted (issue #187). The marker outcomes
+   partition the audited set: `audited = missing + unreadable timestamp +
+   grandfathered + exempt + marker-ok`. The missing bucket includes commits
+   with no trailer or one Git's trailer parser cannot reach; the unreadable-
+   timestamp bucket is separate because the boundary could not be evaluated.
+   `marker-ok` means the terminal marker was present, not that the rest of the
+   trailer passed format validation. Structural failures remain reported by
+   their per-commit `BAD` lines and the aggregate failure count; a malformed
+   trailer is also counted as missing when its post-boundary marker check fails,
+   unless its exact SHA is explicitly exempted. The digest is therefore not a
+   complete failure count. Consumers should anchor negative assertions on the
+   per-commit `BAD`/`INFO` lines rather than bare tokens: the digest line embeds
+   the literals `mode=autonomous`, `grandfathered`, and `unreadable timestamp`.
 2. **README index consistency** — every governed doc under `docs/decisions/`,
    `docs/specifications/`, and `docs/change-plans/` appears in its
    `README.md` index.
@@ -585,13 +666,21 @@ to set `CA_REPO_DIRS` or `CA_TARGET_REPO`, never a silent pass.
   moved/re-tagged release cannot silently shrink the audited set
   (work item #141). Repos with neither a release tag nor a resolvable
   floor fall back to `origin/<default-branch>~20..origin/<default-branch>`.
+  A shallow clone is rejected with an actionable message whenever the
+  `ATTRIBUTION_MIN_ANCHOR` floor does not resolve locally — even when a
+  recent release tag does, because a depth-limited clone still fetches the
+  tags that point into its window and anchoring there audits a truncated
+  range that reports OK (issue #221). An unconfigured instance that sets
+  `CA_SKIP_ATTRIBUTION=1` still reports SKIP and is not affected.
 - `ATTRIBUTION_MIN_ANCHOR` — convention-era floor for the audited range
   (default `v2.1.0`, parity with `test/FS-0017/commit-attribution.bats`).
   Only applies when the ref resolves in the repo being linted.
 - `CRON_ATTRIBUTION_BOUNDARY` — adoption boundary as UTC ISO-8601
   (`YYYY-MM-DDTHH:MM:SSZ`) or epoch seconds. Default
-  `2026-10-03T00:00:00Z`; equality is grandfathered. An invalid value is a
-  hard failure.
+  `2026-10-03T00:00:00Z`; equality is grandfathered. The digest line prints
+  the boundary in canonical UTC ISO-8601 form — an epoch-second value is
+  normalized back to ISO in the emitted output while the configured raw
+  epoch remains the comparison input. An invalid value is a hard failure.
 - `AGENT_EMAILS` — space-separated actor emails that must carry an
   `Agent-Attribution:` trailer. Empty by default: an instance configures its
   own actor aliases explicitly. An attribution run with both allowlists empty
@@ -600,6 +689,12 @@ to set `CA_REPO_DIRS` or `CA_TARGET_REPO`, never a silent pass.
   "cron boundary not enforced" — never a passing attribution check).
 - `CRON_AGENT_EMAILS` — space-separated configured unattended actor emails;
   empty by default (set explicitly to enable the boundary-aware cron rule).
+- `CA_ATTRIBUTION_EXEMPTIONS` — path to a recorded-exemption ledger for the
+  terminal `mode=autonomous` rule. Default: the audited repository's own
+  `.github/agent-attribution-exemptions.tsv`. A named path that does not exist
+  **fails closed** — a caller who names a ledger has recorded evidence there,
+  and its absence must not read as "no exemptions". See **Recorded
+  exemptions** below.
 - **Diagnostic precedence.** If Git's trailer parser returns no trailer
   material, the missing/malformed-attribution diagnostic is emitted and the
   cron boundary check is skipped; no separate timestamp diagnostic is emitted.
@@ -617,17 +712,44 @@ trunk the anchored post-release commits (release-tagged repos) or the last 20
 trunk commits (untagged repos) for the standalone job. The workflow prepares
 the refs before invoking either entry point; the script itself never fetches.
 The workflow sets `CA_REPO_DIRS` to the runner
-workspace only — the runner holds one repository (all three repos are private),
-so the job is the fail-closed enforcement point for the calling repository. The
-full three-repo sweep runs in the maintenance tick, which holds all three
-checkouts on disk. Trigger paths: the job runs on any change matching the
-workflow's `paths:` (any governed doc, `package.json`, `.github/**`,
-`scripts/**`, `test/**`).
+workspace only — a CI runner typically holds one checkout, so the job is the
+fail-closed enforcement point for the calling repository. A caller auditing
+multiple repositories sets `CA_REPO_DIRS` to the colon-separated list of each
+repository root explicitly;
+a maintenance job with several checkouts on disk configures the full set
+rather than relying on an implicit fleet default. Trigger paths: the job runs
+on any change matching the workflow's `paths:` (any governed doc,
+`package.json`, `.github/**`, `scripts/**`, `test/**`).
 
 **Failure.** Exits non-zero when any repo has a malformed/missing attribution
 trailer on an agent-authored commit, a post-boundary cron trailer without
-terminal `mode=autonomous`, a doc missing from its README index, or a duplicate
-FS/PLAN ID. The audit is read-only; it never amends historical commits.
+terminal `mode=autonomous`, a shallow clone that prevents an anchored audit,
+a doc missing from its README index, or a duplicate FS/PLAN ID. The audit is
+read-only; it never amends historical commits.
+
+**Recorded exemptions (FS-0043 SC-8).** A post-boundary cron commit that
+already landed without the marker cannot be repaired by this audit: rewriting
+it falsifies the audit record, and this repository's conventions forbid editing
+trailers retroactively
+(`workflows/git-and-gh-conventions.md` — "trailers are never edited
+retroactively — they are the audit record"). The reconciliation is a reviewed
+ledger beside the history it describes:
+`<audited repo>/.github/agent-attribution-exemptions.tsv`, overridable with
+`CA_ATTRIBUTION_EXEMPTIONS`. Each line is
+`<40-char lowercase SHA><TAB><YYYY-MM-DD recorded><TAB><evidence>`; `#` comments
+and blank lines are ignored. Matching is by **exact full SHA**, so an
+abbreviation or typo can never excuse a different commit, and entries that match
+no audited commit are inert (the ledger is per repository, so a multi-repo sweep
+never cross-applies one). A malformed line is an error, never a silent widening.
+
+Scope is deliberately narrow: an exemption covers **only** the terminal
+`mode=autonomous` rule. A missing, malformed, or wrongly formatted
+`Agent-Attribution:` trailer is never exemptible — those remedies are "write it"
+and "move it", not "record it". An exempted commit is still reported on every
+run (`EXEMPT <repo> <sha> … — recorded <date>: <evidence>`), the per-repo `OK`
+line says how many exemptions carried it, and the run ends with an
+`EXEMPT: N recorded historical exemption(s) applied` summary, so a green audit
+never hides the fact that it was carried by a record rather than by conformance.
 
 ## check-conformance.sh
 
@@ -663,6 +785,39 @@ value wrapped across continuation lines) — the line must be moved or unwrapped
 Both fail the gate — exit-code semantics are unchanged: any `BAD` line still
 makes the run non-zero, so CI wiring is unaffected. Only the remedy differs.
 The hermetic cases live in `test/FS-0017/attribution-diagnostic.bats`.
+
+## check-citations.sh
+
+`npm run check:citations` runs `bash scripts/check-citations.sh`.
+
+**Purpose.** Resolve FS/PLAN/ADR citations inside the repository's own governed
+documents. A governed ID cited anywhere in the FS/PLAN/ADR corpus must resolve
+to an existing document in the same repository's registries. The script is
+read-only and never fetches. Implementation is governed by FS-0058 / PLAN-0063.
+It is not the FS-0040 cross-PR stale-citation audit (that layer lives in
+`integrations/github/bin/gh-pr-claim-audit.sh`).
+**Not a Category 1 governance gate.** Per ADR-0015, Category 1 is the class of
+scripts that run in CI and whose non-zero exit blocks a merge. This script is
+optional tooling, not a gate: it is referenced by no workflow, is not run by
+`npm run validate`, and does not gate pull requests. Consumers may run it
+manually or in their own tooling.
+**Scope.** Scans the three registry directories
+(`docs/specifications/`, `docs/change-plans/`, `docs/decisions/`) plus
+`docs/operations/ARC42.md`. Extracts `FS-NNNN`, `PLAN-NNNN`, and `ADR-NNNN`
+tokens and checks each against the local registries. Self-citations are
+allowed. Forward references or preserved historical citations may be exempted
+with `--exempt ID[,ID]` or `CA_CITATION_EXEMPT`; both accept a comma- or
+space-separated list, and a token that is not a governed ID exits `2` with a
+diagnostic. Other markdown — including the legacy, hand-curated `docs/ARC42.md`,
+which is internal governance but carries no `id:` front matter and is not a
+registry entry — is not scanned.
+**Posture.** Detection, not prevention: exit 1 with a list of unresolved
+`file: token` pairs; exit 2 for invalid input or a missing repository; exit
+0 when every citation resolves. Not wired as a required CI gate by default —
+the framework's own corpus is not clean, and consumers opt in once their own
+corpus is.
+**Target resolution.** Per FS-0024/ADR-0033, resolves the repository from the
+caller's working directory or `CA_TARGET_REPO`.
 
 ## run-bats.sh
 

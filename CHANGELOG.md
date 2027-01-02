@@ -13,6 +13,40 @@ For this project (a documentation/standards kit), semver follows the
 
 ### Added
 
+#### In-cycle re-review trace convention (FS-0057 / PLAN-0061)
+
+- **Adds the `in-cycle-re-review` skill** and its `skills/index.md`
+  registration. When a reviewer re-verifies a changed PR head, it posts one
+  trace line naming the model, the 40-character head SHA, the round number and
+  the verdict, so a maintainer triaging a revised PR can see that
+  re-verification happened, on which commit, without breaking the once-per-PR
+  reviewer dedupe contract. The parser tests for that trace format
+  (`test/FS-0057/in-cycle-re-review-trace.bats`) ship in this change; only the
+  reviewer-role subsection in `guidelines/ROLE_CONTRACT.md` and the mode
+  subsection in `workflows/session-modes.md` land in a separate change.
+  FS-0057 is approved by recorded human approval, provisional until this PR
+  merges; PLAN-0061 accompanies it as a draft implementation plan pending
+  re-approval.
+
+#### FS-0043: Recorded exemptions reconcile landed, non-conforming cron commits
+
+- `scripts/cross-repo-lint.sh` now reads a per-repository exemption ledger
+  (`.github/agent-attribution-exemptions.tsv`, overridable with
+  `CA_ATTRIBUTION_EXEMPTIONS`) for post-boundary cron commits that already
+  landed without the terminal `mode=autonomous` marker. Matching is by exact
+  full SHA; the entry carries the recorded date and its evidence; a malformed
+  line fails the audit closed; and an exempted commit is still reported
+  (`EXEMPT …`, plus an `EXEMPT: N` summary and an exemption count on the
+  per-repo `OK` line), so a green audit never conceals that it was carried by a
+  record. Scope is the terminal-marker rule only — a missing, malformed, or
+  wrongly formatted `Agent-Attribution:` trailer stays non-exemptible. This
+  replaces the alternative of moving `CRON_ATTRIBUTION_BOUNDARY` forward, which
+  would silently weaken the rule for every commit in the widened window.
+- The repository's first entry records `ccbb7c8d` (cron trailer ending at
+  `session=` with no `mode=`), which had made the `validation` and
+  `lint-cross-repo` trunk contexts fail on every trunk push since 2026-12-25.
+  History is not rewritten: trailers are the audit record.
+
 #### FS-0055: Re-approval diagnostics for amended PLANs
 
 - Consumers running `scripts/check-status.sh` now receive a failure when a
@@ -44,13 +78,31 @@ For this project (a documentation/standards kit), semver follows the
   `approved`. Statuses, index rows, and `updated:` stamps reconciled under
   recorded human approval; the drift the delivery gate reports is closed.
 
+- **ADR-0049 run-manifest tier-integrity detection (`scripts/check-run-manifest.sh`).**
+  Adds a second, separate detector alongside the batch-acceptance check. It
+  reports a proposal-class document (`docs/specifications/`, `docs/change-plans/`,
+  `docs/decisions/`) that **enters an accepted status**
+  (`approved`/`accepted`/`implemented`) outside a batch-acceptance commit that
+  names that artifact in `Approved-Artifacts:` **and** records the approver in
+  `Approved-By:`. The rule is a status transition, not a touch, so the drafting,
+  review-fix, and index-alignment commits that ADR-0045 steps 5-6 require stay
+  clean. It also reports an `Approved-Artifacts:` trailer with no `Approved-By:`,
+  so a bare trailer cannot silence the rule, and it enumerates merge commits and
+  the root commit (`git diff-tree -m --root`), so conflict-resolution content is
+  scanned. `scripts/check-run-batch.sh` keeps its batch-acceptance role and gains
+  only the same merge/root-aware path enumeration plus the ADR-0045 → ADR-0049
+  comment re-anchor. Wired into `package.json` as `npm run check:run-manifest` and
+  into its own `lint-docs.yml` `check-run-manifest` job. Detection-only, advisory,
+  and platform-neutral (git-only). Reserved-path implementation under recorded
+  human approval.
+
 - **FS-0047 (implemented) / PLAN-0053 (implemented): exported consumer-boundary audit.** Implements the standalone-consumable scrub: the exported lint script's sibling-discovery and actor-email defaults are empty (consumers configure `CA_REPO_DIRS`/`CA_TARGET_REPO`/`CA_SIBLING_NAMES`, `AGENT_EMAILS`, and `CRON_AGENT_EMAILS` explicitly; an unconfigured attribution run fails closed and `CA_SKIP_ATTRIBUTION=1` is the explicit opt-out — the OK line disclaims the cron boundary when the cron list is unset), normative actor tables are consumer-selected placeholders with a labeled non-normative appendix, the Claude settings fragment and copy-in examples are parameterized, the instance's agent-email domain moves from `tais-den.dev` to `advance.enterprises` (the historical aliases stay in the commit allowlist and CI exports for anchored-history audits), the Project Board section describes work tracking generically (the instance's board lives at the maintainer's personal account), the benchmark fixture is the placeholder example form (the instance's real pilot card lives in pack-protocol), and a `test/FS-0047/` regression audit enforces the boundary.
 - **FS-0052 / PLAN-0059 (draft): Hermes Agent runtime binding.** Specifies and plans the second agent-runtime binding under ADR-0039 — maps the framework's setup requirements onto Hermes Agent's config surface (`~/.hermes/config.yaml` + profiles, `SOUL.md` bootstrap, `metadata.hermes.*` skills), ships a report-only audit and an advisory hook, and documents (not wires) Hermes's cron/webhook/moa/kanban primitives.
 - **ADR-0049 (accepted): Grant-based go signal for autonomous runs.** Amends ADR-0045 by replacing its status-inferred gate with the explicit human grant from ADR-0047; the run's declare/bound/present/approve machinery carries forward unchanged. Records cadence, parallelism, and queue depth as instance configuration (not framework policy) and defers generation ambition to FS-0051's open questions. Supersedes ADR-0045.
 - **Fold collective-agents into conventional-agents (PLAN-0057 step 3).** Imports the operations layer's decisions — `ADR-0047` (authorized intent identity and the human grant) and `ADR-0048` (worker/publisher credential separation), both `accepted` — plus the deferred engine's spec and plan (`FS-0051`/`PLAN-0058`, carried as `draft` because the engine is re-extracted when built, not now), the operations arc42 (`docs/operations/ARC42.md`), and the research evidence. Renumbers references, reconciles stale `PARSING_HINTS`, and rewrites the obsolete "framework vs separate-sequence" qualifier language.
 - **ADR-0046 (accepted) / PLAN-0057 (draft): Merge the governance and operations templates.** Decides to collapse conventional-agents and collective-agents into one repository (conventional-agents survives, collective-agents archives), eliminating the template-as-consumer recursion, the duplicated scaffolding, and the public-flip ordering coupling. The migration plan carries the org transfer, the submodule re-pins, the fold (via an identity map + import manifest), the ADR-0045 amendment via successor ADR-0049 and the two-loop-tick withdrawal, the feral-fleet ADR-0023 composition, the Hermes-Agent runtime binding, and the instance-data scrub + public flip + branch-protection configuration and read-back.
 - **ADR-0045: Bounded autonomous runs with batch proposal-acceptance (accepted).** Introduces the run as the unit of bounded autonomous work — declare-then-run, a 48-hour bound, one manifest-first PR, and a single batch acceptance of proposal-class artifacts at run end — while keeping reserved-path and merge authorization individually human-gated.
-- **FS-0050 / PLAN-0056 (approved): Run-batch tier-integrity check.** Specifies and plans a detection check that enforces ADR-0045's proposal/implementation line: a batch-acceptance commit must touch only proposal-class locations and list only accepted proposal-class artifacts. Approved — the implementation is a separate reserved-path change with recorded approval.
+- **FS-0050 / PLAN-0056 (approved): Run-batch tier-integrity check.** Specifies and plans a detection check that enforces ADR-0049's proposal/implementation line (carrying forward ADR-0045): a batch-acceptance commit must touch only proposal-class locations and list only accepted proposal-class artifacts. Approved — the implementation is a separate reserved-path change with recorded approval.
 - **FS-0042: History-aware freshness audit (`FS-0042`,
   `PLAN-0048`).** The companion to the implemented freshness gate ships in
   the implementation revision (PR #206): `scripts/check-freshness-history.sh`
@@ -65,6 +117,21 @@ For this project (a documentation/standards kit), semver follows the
   boundary, grandfathers earlier history, fails closed on unreadable commit
   timestamps, and never rewrites old commits. Document statuses remain
   `approved` until a human reconciliation PR advances them (tracked by #187).
+- **FS-0043 cron attribution now reports a per-repository `DIGEST` line
+  (PR #254, issue #187).** The boundary-aware check in
+  `scripts/cross-repo-lint.sh` emits one line per repository summarizing the
+  audited cron commits, marker misses, unreadable timestamps, grandfathered
+  history, exact-SHA exemptions, and active boundary. This makes the audit
+  result visible without scanning per-commit `INFO` lines. It resolves the
+  remaining digest-count item from issue #187 without changing the ADR-0021
+  boundary or grandfathering semantics; `scripts/README.md` documents the
+  output, the FS-0043 fixtures assert it, and SC-9 pins the line shape and
+  partition invariant. The marker outcomes partition the audited set
+  (`audited = missing + unreadable timestamp + grandfathered + exempt +
+  marker-ok`): a missing or unreachable trailer counts as missing unless an
+  exact-SHA exemption covers the marker miss, and unreadable timestamps have
+  their own bucket. `marker-ok` means the marker is present; structural trailer
+  errors remain reported by `BAD` diagnostics and the aggregate failure count.
 - **FS-0040 now includes the #186 citation-drift complement.** The governed-ID
   audit package covers local duplicate detection, cross-PR claim collisions,
   and stale citations of retired IDs when an open PR exposes the corresponding
@@ -76,7 +143,32 @@ For this project (a documentation/standards kit), semver follows the
   PLAN-0051–PLAN-0053).** Specify an accepted-ADR authority check,
   whole-corpus governance triggers and trunk review enforcement, and a
   regression-audited consumer-boundary cleanup. These documents remain drafts;
-  they authorize no implementation or live ruleset changes.
+  they authorize no implementation or live ruleset changes. Superseded for
+  FS-0045 and PLAN-0051: both are approved by recorded approval per ADR-0026
+  (see the entry below).
+- **Accepted-ADR authority sweep for issue #209 (FS-0045, PLAN-0051).** Rewords
+  current-state references to the proposed ADRs `ADR-0032`, `ADR-0036`, and
+  `ADR-0043` from binding to conditional or points them at accepted ADRs.
+  FS-0045 and PLAN-0051 are approved by recorded approval per ADR-0026
+  (2026-11-12); the accepted-ADR authority checker
+  (`scripts/check-adr-authority.sh`, `check:adr-authority`, validation wiring,
+  and its bats coverage) ships in the follow-up implementation PR.
+
+- **FS-0058 / PLAN-0063 (draft): local governed-ID citation resolution gate.**
+  Adds `scripts/check-citations.sh`, registered as `npm run check:citations`,
+  to resolve `FS-NNNN`, `PLAN-NNNN`, and `ADR-NNNN` citations against the
+  repository's own local registries. The gate is read-only, offline, and
+  detection-only: it reports unresolved citations but does not block CI by
+  default, and it is documented as optional tooling rather than an ADR-0015
+  Category 1 gate. Exemptions from `--exempt` and `CA_CITATION_EXEMPT` accept
+  comma- or space-separated lists, and a token that is not a governed ID exits
+  `2` with a diagnostic instead of aborting the scan. The bats regression suite
+  lives under `test/FS-0058/`. The gate is explicitly not the FS-0040 cross-PR
+  stale-citation audit (that layer remains in
+  `integrations/github/bin/gh-pr-claim-audit.sh`). The spec carries the `FS`
+  number `0058` rather than its original draft number, which an open PR already
+  claims. The documents remain drafts; they authorize no reserved-path
+  implementation without recorded human approval.
 
 - **Draft governance package for issue #212 (FS-0048, PLAN-0054).** Specifies a
   bounded reconciliation of the framework's governance metadata contract: one
@@ -85,6 +177,47 @@ For this project (a documentation/standards kit), semver follows the
   validated display markers, and one ADR status vocabulary plus a documented
   FS/PLAN index-ordering rule. The documents remain drafts; they authorize no
   template, script, corpus, marker, or index change.
+- **Bash 3.2 compatibility sweep for issue #214.** Extends the regression
+  coverage added in PR #215 to every tracked script that advertises Bash 3.2
+  compatibility, wherever it lives in the tree — the marker is matched
+  case-insensitively, so `bash 3.2/4.3` and the `integrations/` scripts count.
+  The fixture reproduces Bash 3.2's command-substitution scanner, which counts
+  parentheses without knowing a `case` pattern: a pattern's own `)` closes
+  `$(...)`/`<(...)` early. Unquoted, the rest of the script fails to parse;
+  inside a double-quoted word the parse may still pass, but under GNU Bash
+  3.2.57 the runtime truncates the substitution there and executes the
+  remainder as script source — a silent mis-execution the round-A review
+  demonstrated — so the scan covers quoted substitutions the same way. It
+  rejects the unparenthesized (quoted and unquoted) form and accepts the
+  parenthesized pattern form issue #214 prescribes, so the documented remedy
+  does not trip the guard. The fixture suite lives at
+  `test/FS-0049/bash32-compat.bats` (moved there per FS-0049/PLAN-0055).
+  Each claiming script is also parse-checked under a real Bash 3.2 binary
+  supplied through `BASH32_BIN`, `CA_BASH32`, or `bash-3.2` on `PATH`; the
+  binary's version is asserted, a configured-but-invalid path fails instead
+  of skipping, and `scripts/README.md` documents the opt-in and the
+  difference between a skipped run and verified Bash 3.2 evidence.
+
+- **Initial draft governance package for issue #212 (FS-0048, PLAN-0054).**
+  The first documentation revision specified a bounded reconciliation of the
+  framework's governance metadata contract: one `updated:` policy for ADRs
+  (template, lifecycle text, freshness coverage, and corpus backfill),
+  `package.json` as the single version authority with validated display
+  markers, and one ADR status vocabulary plus a documented FS/PLAN
+  index-ordering rule. At that stage the documents were drafts and authorized
+  no template, script, corpus, marker, or index change; the package was later
+  approved in the entry below.
+- **Approved governance package for issue #212 (FS-0048, PLAN-0054).**
+  Records the human approval of FS-0048 and PLAN-0054 and the exact
+  reserved-path implementation scope: `updated:` on every ADR and in the ADR
+  template, freshness coverage across `workflows/`, `guidelines/`, and
+  `docs/decisions/` (as implemented by `check-freshness.sh` in self-check
+  mode), `package.json`
+  as the single version authority with display-marker validation in
+  `check-status.sh`, the aligned ADR status vocabulary, and the documented
+  FS/PLAN index ordering. The implementation ships in the follow-up
+  implementation PR; `AGENTS.md` `Last Updated` remains unchanged pending a
+  separate protected-file change.
 - **Claude Code runtime binding (`FS-0030`).** The framework's first agent-runtime
   binding ships under `integrations/runtimes/claude-code/`: a plugin manifest
   (`claude plugin validate` clean), synced skill copies sourced from
@@ -783,6 +916,22 @@ For this project (a documentation/standards kit), semver follows the
 - See `scripts/README.md` for the full mechanism and `ADR-0033` for the reasoning.
 
 ### Fixed
+
+#### Duplicate index rows are detected and removed from the FS/PLAN indexes (issue #273)
+
+- **`scripts/check-status.sh` now fails when a governed ID appears in more than
+  one row of its index** (`docs/specifications/README.md`,
+  `docs/change-plans/README.md`, or `docs/decisions/README.md`). Previously the
+  gate read only the first matching row per ID, so a stale duplicate row beside
+  the current one passed with exit 0 — FS-0041 and FS-0048 each carried a second
+  `draft` row and PLAN-0046/PLAN-0047 each appeared twice. A host repository
+  running a vendored copy of the gate gets the same diagnostic on its own
+  indexes: every governed ID must appear in exactly one index row.
+- The framework indexes are reconciled so that invariant holds: the trailing
+  duplicate block is gone, FS-0053 and FS-0054 now have their single rows in the
+  specifications index in ID order, and PLAN-0054 has its single row in the
+  change-plans index. Every FS/PLAN/ADR row now reflects its file's front
+  matter.
 
 #### Lint coverage now covers every non-exempt tracked Markdown file (`#210`, coverage half)
 

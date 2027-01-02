@@ -123,7 +123,7 @@ jobs:
         run: bash scripts/check-status.sh
 
   check-run-batch:
-    # FS-0050 / ADR-0045: a batch-acceptance commit (one carrying an
+    # FS-0050 / ADR-0049 (supersedes ADR-0045): a batch-acceptance commit (one carrying an
     # Approved-Artifacts: trailer) must touch only proposal-class locations and
     # list only accepted proposal-class artifacts. This is a DETECTION job, not a
     # merge gate: nothing marks it a required check, and it exits non-zero only to
@@ -150,6 +150,38 @@ jobs:
             done
           else
             bash scripts/check-run-batch.sh HEAD || rc=1
+          fi
+          exit $rc
+
+  check-run-manifest:
+    # FS-0050 / ADR-0049 (supersedes ADR-0045): the run-manifest detector reports a
+    # proposal-class document entering an accepted status outside a batch-acceptance
+    # commit that names it and records an Approved-By: approver, reports a bare
+    # Approved-Artifacts: trailer with no Approved-By:, and delegates batch overreach
+    # to check-run-batch.sh. Split from the check-run-batch job so each job name
+    # describes the detector it runs. This is a DETECTION job, not a merge gate:
+    # nothing marks it a required check, and it exits non-zero only to surface a
+    # violation for human action.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch base branch ref
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags origin "${{ github.base_ref }}"
+          else
+            git fetch --no-tags origin trunk
+          fi
+      - name: Check run-manifest tier integrity
+        run: |
+          rc=0
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            bash scripts/check-run-manifest.sh "origin/${{ github.base_ref }}..HEAD" || rc=1
+          else
+            bash scripts/check-run-manifest.sh HEAD || rc=1
           fi
           exit $rc
 
@@ -316,25 +348,76 @@ jobs:
 
   bash32-audit-compatibility:
     # Kimi's PR #206 review found Bash 3.2 empty-array regressions in the
-    # delivery and GitHub-binding audits. Exercise their fixtures with the
-    # macOS system Bash (3.2.57), not a newer Homebrew/tool Bash.
-    runs-on: macos-14
-    timeout-minutes: 10
+    # delivery and GitHub-binding audits. Exercise their fixtures with an
+    # exact Bash 3.2.57, not a newer distro/tool Bash.
+    # History: this ran on macOS (`runs-on: macos-14`) against the system
+    # Bash 3.2.57, but the org's runner configuration rejects that macOS
+    # image ("configuration 'macos-14-arm64-us-default' is not supported",
+    # issue #264) and macOS runners burn 10x Actions minutes on this
+    # private repo. Build the audited version from the GNU tarball on
+    # Linux instead: same interpreter version, 1x minutes, no macOS image
+    # dependency. Fixtures resolve the interpreter via
+    # `${BASH32_BIN:-bash}`, so pointing BASH32_BIN at the built bash
+    # preserves the audit's semantics exactly.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # One definition for the audited interpreter: tarball URL, source
+      # tree, build dir, BASH32_BIN path and the version assertion all
+      # derive from it (round-A minor 4). Not named BASH_VERSION — that
+      # variable belongs to the interpreter.
+      AUDIT_BASH_VERSION: "3.2.57"
+      AUDIT_BASH_TARBALL_SHA256: "3fa9daf85ebf35068f090ce51283ddeeb3c75eb5bc70b1a4a7cb05868bfe06a4"
     steps:
       - uses: actions/checkout@v4
         with:
+          # The status gate's ADR-0026 approval check reads the commit that
+          # last touched each PLAN; shallow history makes a valid approval
+          # look absent and fails the Bash 3.2 execution fixture.
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-      - name: Install bats and jq
-        run: brew install bats-core jq
-      - name: Confirm system Bash version
-        run: /bin/bash -c '[[ ${BASH_VERSINFO[0]} -eq 3 && ${BASH_VERSINFO[1]} -eq 2 ]]'
+      - name: Build bash from the GNU tarball
+        # Build in $RUNNER_TEMP, not $GITHUB_WORKSPACE: the checkout is
+        # PR-controlled, and extracting into it could follow a PR-planted
+        # path/symlink (round-A minor 5).
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq build-essential bison bats jq
+          curl -fsSLO "https://ftp.gnu.org/gnu/bash/bash-${AUDIT_BASH_VERSION}.tar.gz"
+          # Fail closed on the tarball before it is executed as the audit
+          # interpreter (round-A minor 1).
+          echo "${AUDIT_BASH_TARBALL_SHA256}  bash-${AUDIT_BASH_VERSION}.tar.gz" | sha256sum -c -
+          rm -rf "bash-${AUDIT_BASH_VERSION}"
+          tar xzf "bash-${AUDIT_BASH_VERSION}.tar.gz"
+          cd "bash-${AUDIT_BASH_VERSION}"
+          # bash 3.2 pre-dates GCC 14's default-on -Werror=... diagnostics,
+          # the gnu23 zero-arg-prototype semantics of GCC 15 (observed on
+          # the ubuntu-26.04 runner image: `list_reverse ()` parsed as
+          # `(void)` → "too many arguments"), and modern glibc's
+          # strsignal/sys_siglist declarations; the flags below are the
+          # verified build recipe (fixture suite green on GCC 14 +
+          # glibc 2.41, with -Wno-error=... for GCC 14 defaults and
+          # -std=gnu17 for GCC 15's gnu23 default).
+          ./configure -q CPPFLAGS="-DHAVE_STRSIGNAL -DSYS_SIGLIST_DECLARED -std=gnu17 -w -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
+          # readline's Makefile in bash 3.2 has missing dependencies; a
+          # parallel make races (observed: "ar: mbutil.o: No such file or
+          # directory"). Build single-threaded — it is ~4 minutes, well
+          # inside this job's allowance.
+          make >/dev/null
+          ./bash -c "[[ \${BASH_VERSINFO[0]} -eq 3 && \${BASH_VERSINFO[1]} -eq 2 && \${BASH_VERSINFO[2]} -eq \${AUDIT_BASH_VERSION##*.} ]]"
       - name: Run audit fixtures under Bash 3.2
         run: |
-          export PATH="/bin:/usr/bin:$PATH"
-          export BASH32_BIN=/bin/bash
+          export BASH32_BIN="$RUNNER_TEMP/bash-${AUDIT_BASH_VERSION}/bash"
+          # Fail closed if the fixtures would not run under the built
+          # interpreter — without this, a dropped export would silently
+          # fall back to the runner's Bash 5.x and still report green
+          # (round-A minor 2).
+          "$BASH32_BIN" -c "[[ \${BASH_VERSINFO[0]} -eq 3 && \${BASH_VERSINFO[1]} -eq 2 && \${BASH_VERSINFO[2]} -eq \${AUDIT_BASH_VERSION##*.} ]]"
           bats test/FS-0040/claim-audit-binding.bats \
             test/FS-0040/claim-audit-rename.bats \
-            test/FS-0041/status-vs-delivery.bats
+            test/FS-0041/status-vs-delivery.bats \
+            test/FS-0049/bash32-compat.bats
 
   validation:
     # FS-0039 / issue #132: the hermetic local validation contract is the

@@ -1,0 +1,36 @@
+# Agent-Attribution recorded exemptions — conventional-agents
+#
+# Scope: the terminal `mode=autonomous` rule only (FS-0043 SC-1, ADR-0021).
+# An entry excuses ONE already-landed commit from that rule, by exact full SHA.
+# It never covers a missing, malformed, or wrongly formatted
+# `Agent-Attribution:` trailer — those remedies are "write it" and "move it",
+# not "record it" — and it never covers a commit that has not landed yet.
+#
+# Why a ledger instead of a repair: trailers are the audit record and are never
+# edited retroactively (workflows/git-and-gh-conventions.md, ADR-0036), and
+# FS-0043's non-goals rule out rewriting history. A commit that already landed
+# non-conforming is therefore reconciled here, with its evidence, and the audit
+# reports it as EXEMPT on every run — a green audit that was carried by an
+# exemption always says so, and the count appears in the summary line.
+#
+# Format: <40-char lowercase SHA><TAB><YYYY-MM-DD recorded><TAB><evidence>
+# `#` comment lines and blank lines are ignored. Anything else fails the audit
+# closed (a sloppy ledger must never silently widen the exemption).
+# Resolved by scripts/cross-repo-lint.sh per audited repository; override with
+# CA_ATTRIBUTION_EXEMPTIONS. Entries that match no audited commit are inert.
+#
+# ccbb7c8da89754e1e1b306b235424d09a0eed754 — "fix: make check-status.sh parse
+# under real Bash 3.2 (issue #214)". Author Hermes Agent (cron)
+# <hermes-cron@tais-den.dev>; author date 2026-10-05T03:39:29Z, committer date
+# 2026-10-24T00:20:45Z — both after the 2026-10-03T00:00:00Z adoption boundary.
+# Its trailer reads
+#   Agent-Attribution: actor=hermes-agent; model=ollama-cloud/deepseek-v4-pro;
+#   role=Architect; session=ca-merge-governance-operations
+# and ends at `session=`, with no `mode=` field: structurally valid under
+# FS-0017, non-conforming under FS-0043 SC-1. It landed on trunk through the
+# ca-merge-governance-operations session before CI enforced the rule, so it
+# cannot be repaired without falsifying the record.
+# Failure evidence: lint-docs run 51697181426 at trunk ddec6a94 (2026-12-25) —
+# `validation` (step 5/5, npm run lint:cross-repo) and `lint-cross-repo` both
+# failed on this single commit; every other audit line was grandfathered.
+ccbb7c8da89754e1e1b306b235424d09a0eed754	2026-12-31	cron trailer ends at session=ca-merge-governance-operations with no terminal mode=autonomous; landed on trunk 2026-10-23 via ca-merge-governance-operations before CI enforced FS-0043, and trailers are never edited retroactively (evidence: lint-docs run 51697181426, validation + lint-cross-repo, 2026-12-25)

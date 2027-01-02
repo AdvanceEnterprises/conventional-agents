@@ -10,6 +10,7 @@ interfaces:
   - "scripts/README.md"
   - "workflows/git-and-gh-conventions.md"
   - "test/FS-0043/**"
+  - ".github/agent-attribution-exemptions.tsv"
   - "docs/specifications/README.md"
   - "docs/change-plans/README.md"
   - "CHANGELOG.md"
@@ -18,7 +19,7 @@ supersedes: []
 requires: [FS-0017]
 tags: [attribution, cron, autonomous, quality-gates, history, detection]
 created: 2026-10-03
-updated: 2026-10-24
+updated: 2026-12-31
 ---
 
 <!--
@@ -85,6 +86,8 @@ ends with `mode=autonomous`.
 - `workflows/git-and-gh-conventions.md` — reconcile the conditional field
   description with ADR-0021's mandatory cron rule.
 - `test/FS-0043/**` — disposable Git-history attribution fixtures.
+- `.github/agent-attribution-exemptions.tsv` — the recorded-exemption ledger for
+  commits that already landed non-conforming (SC-8).
 - The document indexes and `CHANGELOG.md` track the package.
 
 ## Success Criteria
@@ -107,6 +110,34 @@ ends with `mode=autonomous`.
   README checks, and duplicate checks retain their current behavior.
 - **SC-7 — no history mutation.** The source and fixtures prove that the audit
   only reads Git history and emits diagnostics.
+- **SC-8 — landed nonconformance is recorded, never silently excused.** A
+  post-boundary cron commit that already landed without the marker fails SC-1
+  until it is reconciled. The reconciliation is an explicit ledger beside the
+  history it describes (`.github/agent-attribution-exemptions.tsv` in the
+  audited repository, overridable with `CA_ATTRIBUTION_EXEMPTIONS`), one
+  `<40-hex sha><TAB><YYYY-MM-DD><TAB><evidence>` line per commit. Requirements:
+  matching is by exact full SHA; a malformed line fails the audit closed; an
+  entry that matches no audited commit is inert (the ledger is per repository);
+  the exemption covers **only** the terminal-marker rule and never a missing,
+  malformed, or wrongly formatted trailer; an exempted commit is still reported
+  (`EXEMPT`), the per-repo `OK` line states how many exemptions carried it, and
+  the run emits an `EXEMPT: N …` summary — a green audit never conceals that it
+  was carried by a record rather than by conformance.
+- **SC-9 — the digest line is a stable, partitional output contract.** When
+  cron identities are configured, the audit emits one line per repository of
+  the form `DIGEST <repo>: cron attribution — <n> audited, <n> missing
+  mode=autonomous, <n> unreadable timestamp, <n> grandfathered, <n> exempt
+  (boundary: <ISO-8601>)`. The marker outcomes partition the audited set exactly
+  (`audited = missing + unreadable + grandfathered + exempt + marker-ok`):
+  each audited commit occupies one bucket; a post-boundary commit without the
+  terminal marker lands in `missing` unless the exact-SHA ledger reconciles it
+  to `exempt`, and unreadable timestamps have their own bucket. `marker-ok`
+  means the terminal marker was present, not that the rest of the trailer passed
+  format validation. The line summarizes the cron-attribution marker rule only;
+  structural trailer-format failures remain reported by the per-commit `BAD`
+  lines and the aggregate failure count (SC-6), even if a marker-bearing
+  malformed trailer falls in the marker-ok remainder. The line is suppressed
+  when no cron identity is configured.
 
 ## Edge Cases
 
@@ -123,6 +154,12 @@ ends with `mode=autonomous`.
   autonomous marker; the output names both causes.
 - A consumer can set `CRON_ATTRIBUTION_BOUNDARY` and `CRON_AGENT_EMAILS` without
   changing the framework source.
+- A commit that already landed non-conforming is not rewritten (SC-7); it is
+  recorded by exact SHA with its evidence and reported as `EXEMPT` on every run.
+  An exemption is not transferable: rebasing or cherry-picking the same change
+  produces a new SHA, which is evaluated on its own and is **not** exempt.
+  A ledger is data about one repository's history, so a multi-repo sweep reads
+  each repo's own ledger and never applies another repo's entries.
 
 ## Out of Scope
 
@@ -143,6 +180,13 @@ The framework adopts the boundary on the implementation revision's date. The
 existing history remains auditable and is explicitly labeled grandfathered. New
 cron commits must use the terminal marker; the maintenance prompt and any other
 cron writer must be updated in the same operational rollout.
+
+A commit that lands after the boundary without the marker is a live failure, not
+a grandfathering case: it is reconciled by recording its exact SHA and evidence
+in the audited repository's `.github/agent-attribution-exemptions.tsv` (SC-8) so
+the audit stays honest about what it excused, rather than by moving the boundary
+forward — which would silently weaken the rule for every commit in the widened
+window — or by rewriting history, which SC-7 forbids.
 
 ## Open Questions
 
