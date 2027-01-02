@@ -1,0 +1,18 @@
+{
+  "name": "conventional-agents-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Public project site for conventional-agents, rendered from the repository's own public Markdown.",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "build": "eleventy --quiet",
+    "serve": "eleventy --serve"
+  },
+  "devDependencies": {
+    "@11ty/eleventy": "3.2.0",
+    "markdown-it": "14.1.0"
+  }
+}

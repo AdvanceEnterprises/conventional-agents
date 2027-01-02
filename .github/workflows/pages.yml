@@ -1,0 +1,75 @@
+name: pages
+
+# Project-site build and deployment (FS-0059).
+#
+# Every pull request builds the site, validates it with `site:check`, and
+# uploads the Pages artifact so reviewers can inspect exactly what the change
+# would publish. Only a push to `trunk` can deploy, through the `github-pages`
+# environment.
+#
+# The `github-pages` environment's required reviewers are a human-owned
+# repository setting. This workflow references that environment; it cannot
+# create it and does not claim to prove its protection. Until a human enables
+# Pages, adds the reviewers, and reads them back, the deploy job is the only
+# place a first publication could happen — and it stays blocked there.
+#
+# No repository secret is referenced anywhere in this file: pull-request code
+# runs with the read-only default token, and the deploy job receives only the
+# OIDC token it needs to hand the uploaded artifact to Pages.
+
+on:
+  push:
+    branches: [trunk]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and validate the project site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the change
+        uses: actions/checkout@v7
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Install site dependencies from the committed lockfile
+        run: npm --prefix site ci --ignore-scripts
+
+      - name: Build and validate the site artifact
+        run: npm run site:check
+
+      - name: Upload the Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/_site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    # Two independent guards: the event must be a push, and the ref must be
+    # exactly refs/heads/trunk. A pull_request event never satisfies both —
+    # including a fork PR whose branch happens to be named trunk.
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/trunk' }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy the checked artifact
+        id: deployment
+        uses: actions/deploy-pages@v5

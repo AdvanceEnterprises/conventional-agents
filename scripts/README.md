@@ -742,3 +742,51 @@ The framework does not vendor a test runner.
 **When it runs.**
 
 - Manually: `npm run new:plan -- --adr docs/decisions/ADR-XXXX.md`.
+
+---
+
+## check-site.mjs
+
+`npm run site:check` runs `node scripts/check-site.mjs`.
+
+**Purpose.** Build the public project site under `site/` with Eleventy and gate
+the artifact it produces (`FS-0059`). This is a repository-local validation
+gate, not a deployment step: it makes no network request, contacts no GitHub
+API, and never publishes anything.
+
+**What it does.**
+
+1. Runs the site build. `site/` installs from its own committed lockfile; the
+   root package acquires no site dependency.
+2. Compares the output tree against the exact publication set — the overview
+   page, the adoption guide, the canonical reference, the 404 page, and the
+   shared stylesheet. A missing file and a stale extra file both fail.
+3. Checks each HTML page for a document language, a non-empty title, a visible
+   top-level heading, and navigation to all three rendered routes.
+4. Resolves every `href` and `src`: site paths must exist (directory URLs
+   resolve to `index.html`), fragments must match an `id` or named anchor,
+   external HTTP(S), mail, and telephone URLs are accepted by type, and any
+   other scheme, out-of-prefix path, missing file, or missing fragment fails
+   with the offending page and URL.
+
+**Usage.**
+
+- `npm run site:check` — build, then validate (the CI and pre-merge path).
+- `node scripts/check-site.mjs --no-build --output DIR` — validate an existing
+  output tree; the negative-link regression cases use it.
+- `--base-path /prefix/` — validate against a different project prefix; the
+  build side honours `SITE_PATH_PREFIX`.
+
+**When it runs.**
+
+- Manually: `npm run site:check`.
+- In CI: the `pages` workflow's build job, on every pull request and on a push
+  to `trunk`.
+- In the `test/FS-0059/` regression suites. Those suites install the
+  site-scoped tree from its lockfile on first use; under `npm run validate`,
+  whose npm is deliberately hermetic (`npm_config_offline` with an empty cache),
+  they skip with an explicit instruction instead of fetching, and run normally
+  once the tree is installed.
+
+**Failure.** Exits non-zero and prints `ERROR: <page>: <problem>` for every
+violation, naming the output path or the URL that broke.

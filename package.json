@@ -36,6 +36,7 @@
     "sync:claude-skills": "bash integrations/runtimes/claude-code/bin/sync-skills.sh",
     "ca-runtime-audit": "bash integrations/runtimes/claude-code/bin/ca-runtime-audit.sh",
     "check:status": "bash scripts/check-status.sh",
+    "site:check": "node scripts/check-site.mjs",
     "check:freshness": "bash scripts/check-freshness.sh",
     "check:freshness:history": "bash scripts/check-freshness-history.sh --strict",
     "check:delivery": "bash scripts/check-delivery-status.sh",
